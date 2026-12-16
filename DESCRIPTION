@@ -1,0 +1,26 @@
+Package: jaspTTestsNg
+Type: Package
+Title: NEO JASP T-Tests Module (R NG SDK)
+Version: 0.1.0
+Authors@R: person("JASP", "Team", email = "info@jasp-stats.org", role = c("aut", "cre"))
+Description: Complete R Next-Generation port of jaspTTests (Classical & Bayesian
+    Independent Samples, Paired Samples, and One Sample T-Tests) with automatic
+    content-addressed step caching, BayesFactor & logspline statistical parity,
+    and interactive Vega-Lite v6 jaspGraphsNg plots.
+License: GPL (>= 2)
+Encoding: UTF-8
+Imports:
+    BayesFactor,
+    jaspGraphsNg,
+    jaspNg,
+    logspline,
+    stats
+Suggests:
+    arrow,
+    jsonlite,
+    testthat
+Config/testthat/edition: 3
+URL: https://github.com/RensDofferhoff/jaspTTestsNg
+Remotes:
+    RensDofferhoff/jaspNg,
+    RensDofferhoff/jaspGraphsNg

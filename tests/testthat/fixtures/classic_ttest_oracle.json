@@ -1,0 +1,1384 @@
+{
+  "dataset": "debug.csv",
+  "rowCount": 6,
+  "cases": {
+    "ind_all_two_sided": {
+      "analysis": "TTestIndependentSamples",
+      "options": {
+        "dependent": [
+          "x",
+          "y"
+        ],
+        "group": "group",
+        "alternative": "twoSided",
+        "student": true,
+        "welch": true,
+        "mannWhitneyU": true,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeType": "cohen",
+        "effectSizeCi": true,
+        "descriptives": true,
+        "normalityTest": true,
+        "equalityOfVariancesTest": true,
+        "equalityOfVariancesTestType": "brownForsythe",
+        "vovkSellke": true
+      },
+      "status": "complete",
+      "tables": {
+        "AssumptionChecks/collection/AssumptionChecks_equalityVariance": {
+          "title": "Test of Equality of Variances (Brown-Forsythe)",
+          "rows": [
+            {
+              "dfOne": 1,
+              "dfTwo": 4,
+              "fStat": 0.24999999999999886,
+              "p": 0.6433299631818641,
+              "variable": "x"
+            },
+            {
+              "dfOne": 1,
+              "dfTwo": 4,
+              "fStat": 0.04347826086956489,
+              "p": 0.8450147467015822,
+              "variable": "y"
+            }
+          ]
+        },
+        "AssumptionChecks/collection/AssumptionChecks_ttestNormalTable": {
+          "title": "Test of Normality (Shapiro-Wilk)",
+          "rows": [
+            {
+              "W": 0.9523756582661981,
+              "dep": "x",
+              "p": 0.7594707622349927
+            },
+            {
+              "W": 0.9046432450102606,
+              "dep": "y",
+              "p": 0.4021026044790321
+            }
+          ]
+        },
+        "ttest": {
+          "title": "Independent Samples T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": -11.06797181058933,
+              "VovkSellkeMPR": 123.21984647736792,
+              "d": -9.036961141150643,
+              "df": 4.0,
+              "effectSizeSe": 3.7785946829182127,
+              "lowerCIeffectSize": -15.261430103784946,
+              "lowerCIlocationParameter": -4.377989033085083,
+              "md": -3.5,
+              "p": 0.0003789710960036052,
+              "sed": 0.31622776601683783,
+              "test": "Student",
+              "upperCIeffectSize": -2.883747620872231,
+              "upperCIlocationParameter": -2.622010966914917,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": -11.067971810589333,
+              "VovkSellkeMPR": 63.39220644817965,
+              "d": -9.036961141150643,
+              "df": 3.448275862068967,
+              "effectSizeSe": 3.7785946829182127,
+              "lowerCIeffectSize": -15.683400221165872,
+              "lowerCIlocationParameter": -4.436265185568677,
+              "md": -3.5,
+              "p": 0.0008160938817382024,
+              "sed": 0.3162277660168378,
+              "test": "Welch",
+              "upperCIeffectSize": -2.5229962837044404,
+              "upperCIlocationParameter": -2.563734814431322,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 0.0,
+              "VovkSellkeMPR": 1.5976801130640934,
+              "d": 1.0,
+              "df": "",
+              "effectSizeSe": 0.4693022099805632,
+              "lowerCIeffectSize": 1.0,
+              "lowerCIlocationParameter": -4.3,
+              "md": -3.4000000000000004,
+              "p": 0.1,
+              "sed": "",
+              "test": "Mann-Whitney",
+              "upperCIeffectSize": 1.0,
+              "upperCIlocationParameter": -2.8000000000000003,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": true,
+              "Statistic": -19.04236348626022,
+              "VovkSellkeMPR": 819.9884088699534,
+              "d": -15.548024679314446,
+              "df": 4.0,
+              "effectSizeSe": 6.399753529480271,
+              "lowerCIeffectSize": -26.05508348354999,
+              "lowerCIlocationParameter": -10.885134178244757,
+              "md": -9.499999999999998,
+              "p": 4.480486597627031e-05,
+              "sed": 0.4988876515698592,
+              "test": "Student",
+              "upperCIeffectSize": -5.256765792195117,
+              "upperCIlocationParameter": -8.11486582175524,
+              "v": "y"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": -19.04236348626022,
+              "VovkSellkeMPR": 651.5474710384559,
+              "d": -15.548024679314446,
+              "df": 3.864150943396228,
+              "effectSizeSe": 6.399753529480271,
+              "lowerCIeffectSize": -26.223538026741096,
+              "lowerCIlocationParameter": -10.904551951648127,
+              "md": -9.499999999999998,
+              "p": 5.786640795156123e-05,
+              "sed": 0.4988876515698592,
+              "test": "Welch",
+              "upperCIeffectSize": -5.111001981967456,
+              "upperCIlocationParameter": -8.09544804835187,
+              "v": "y"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 0.0,
+              "VovkSellkeMPR": 1.5976801130640934,
+              "d": 1.0,
+              "df": "",
+              "effectSizeSe": 0.4693022099805632,
+              "lowerCIeffectSize": 1.0,
+              "lowerCIlocationParameter": -10.8,
+              "md": -9.5,
+              "p": 0.1,
+              "sed": "",
+              "test": "Mann-Whitney",
+              "upperCIeffectSize": 1.0,
+              "upperCIlocationParameter": -8.399999999999999,
+              "v": "y"
+            }
+          ]
+        },
+        "ttestDescriptives/collection/ttestDescriptives_table": {
+          "title": "Group Descriptives",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "N": 3,
+              "coefOfVariation": 0.16666666666666669,
+              "group": "A",
+              "mean": 1.8,
+              "meanRank": 2.0,
+              "sd": 0.30000000000000004,
+              "se": 0.17320508075688776,
+              "sumRank": 6.0,
+              "variable": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "N": 3,
+              "coefOfVariation": 0.0864636923576573,
+              "group": "B",
+              "mean": 5.3,
+              "meanRank": 5.0,
+              "sd": 0.4582575694955837,
+              "se": 0.2645751311064589,
+              "sumRank": 15.0,
+              "variable": "x"
+            },
+            {
+              ".isNewGroup": true,
+              "N": 3,
+              "coefOfVariation": 0.051153906011945284,
+              "group": "A",
+              "mean": 10.766666666666667,
+              "meanRank": 2.0,
+              "sd": 0.5507570547286109,
+              "se": 0.317979733805649,
+              "sumRank": 6.0,
+              "variable": "y"
+            },
+            {
+              ".isNewGroup": false,
+              "N": 3,
+              "coefOfVariation": 0.03285359268986543,
+              "group": "B",
+              "mean": 20.266666666666666,
+              "meanRank": 5.0,
+              "sd": 0.6658328118479394,
+              "se": 0.3844187531556933,
+              "sumRank": 15.0,
+              "variable": "y"
+            }
+          ]
+        }
+      }
+    },
+    "ind_hedges_levene_less": {
+      "analysis": "TTestIndependentSamples",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "group": "group",
+        "alternative": "less",
+        "student": true,
+        "welch": true,
+        "mannWhitneyU": true,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeType": "hedges",
+        "effectSizeCi": true,
+        "descriptives": false,
+        "normalityTest": false,
+        "equalityOfVariancesTest": true,
+        "equalityOfVariancesTestType": "levene",
+        "vovkSellke": false
+      },
+      "status": "complete",
+      "tables": {
+        "AssumptionChecks/collection/AssumptionChecks_equalityVariance": {
+          "title": "Test of Equality of Variances (Levene's)",
+          "rows": [
+            {
+              "dfOne": 1,
+              "dfTwo": 4,
+              "fStat": 0.7272727272727227,
+              "p": 0.44182330768363137,
+              "variable": "x"
+            }
+          ]
+        },
+        "ttest": {
+          "title": "Independent Samples T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": -11.06797181058933,
+              "d": -7.2104517710995415,
+              "df": 4.0,
+              "effectSizeSe": 2.4373733270549676,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "md": -3.5,
+              "p": 0.0001894855480018026,
+              "sed": 0.31622776601683783,
+              "test": "Student",
+              "upperCIeffectSize": -2.793989695326064,
+              "upperCIlocationParameter": -2.8258508532697486,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": -11.067971810589333,
+              "d": -7.2104517710995415,
+              "df": 3.448275862068967,
+              "effectSizeSe": 2.4373733270549676,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "md": -3.5,
+              "p": 0.0004080469408691012,
+              "sed": 0.3162277660168378,
+              "test": "Welch",
+              "upperCIeffectSize": -2.5172905159908425,
+              "upperCIlocationParameter": -2.7936326934750393,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 0.0,
+              "d": 1.0,
+              "df": "",
+              "effectSizeSe": 0.4693022099805632,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "md": -3.4000000000000004,
+              "p": 0.05,
+              "sed": "",
+              "test": "Mann-Whitney",
+              "upperCIeffectSize": 1.0,
+              "upperCIlocationParameter": -2.8000000000000003,
+              "v": "x"
+            }
+          ]
+        }
+      }
+    },
+    "ind_glass_greater": {
+      "analysis": "TTestIndependentSamples",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "group": "group",
+        "alternative": "greater",
+        "student": true,
+        "welch": false,
+        "mannWhitneyU": false,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeType": "glass",
+        "effectSizeCi": true,
+        "descriptives": false,
+        "normalityTest": false,
+        "equalityOfVariancesTest": false,
+        "vovkSellke": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttest": {
+          "title": "Independent Samples T-Test",
+          "rows": [
+            {
+              ".isNewGroup": false,
+              "d": -7.637626158259738,
+              "df": 4.0,
+              "effectSizeSe": 3.2231799343022876,
+              "lowerCIeffectSize": -13.34432952806547,
+              "lowerCIlocationParameter": -4.174149146730251,
+              "md": -3.5,
+              "p": 0.9998105144519982,
+              "sed": 0.31622776601683783,
+              "t": -11.06797181058933,
+              "upperCIeffectSize": "\u221e",
+              "upperCIlocationParameter": "\u221e",
+              "v": "x"
+            }
+          ]
+        }
+      }
+    },
+    "paired_all_two_sided": {
+      "analysis": "TTestPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "alternative": "twoSided",
+        "student": true,
+        "wilcoxon": true,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeCorrection": false,
+        "effectSizeCi": true,
+        "descriptives": true,
+        "normalityTest": true,
+        "vovkSellke": true
+      },
+      "status": "complete",
+      "tables": {
+        "AssumptionChecks/collection/AssumptionChecks_ttestNormalTable": {
+          "title": "Test of Normality (Shapiro-Wilk)",
+          "rows": [
+            {
+              "W": 0.8246186209428082,
+              "p": 0.0967177097607403,
+              "sep": "-",
+              "v1": "x",
+              "v2": "y"
+            }
+          ]
+        },
+        "ttest": {
+          "title": "Paired Samples T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": -8.715749050092299,
+              "VovkSellkeMPR": 139.3762542940334,
+              "d": -3.558189649812219,
+              "df": 5.0,
+              "effectSizeSe": 0.25124338611704317,
+              "lowerCIeffectSize": -5.826624633911505,
+              "lowerCIlocationParameter": -15.496058780832934,
+              "md": -11.966666666666667,
+              "p": 0.00032915244156359887,
+              "sed": 1.3729934854583659,
+              "sep": "-",
+              "test": "Student",
+              "upperCIeffectSize": -1.2770914923413983,
+              "upperCIlocationParameter": -8.4372745525004,
+              "v1": "x",
+              "v2": "y",
+              "zstat": null
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 0.0,
+              "VovkSellkeMPR": 3.396722210707474,
+              "d": -1.0,
+              "df": "",
+              "effectSizeSe": 0.425391775477627,
+              "lowerCIeffectSize": -1.0,
+              "lowerCIlocationParameter": -16.1,
+              "md": -11.950000000000001,
+              "p": 0.031250000000000014,
+              "sed": "",
+              "sep": "",
+              "test": "Wilcoxon",
+              "upperCIeffectSize": -1.0,
+              "upperCIlocationParameter": -8.7,
+              "v1": "",
+              "v2": "",
+              "zstat": -2.2013981571160284
+            }
+          ]
+        },
+        "ttestDescriptives/collection/ttestDescriptives_table": {
+          "title": "Descriptives",
+          "rows": [
+            {
+              "N": 6.0,
+              "coefOfVariation": 0.5487537954585396,
+              "mean": 3.5500000000000003,
+              "sd": 1.9480759738778157,
+              "se": 0.7952986860293434,
+              "v": "x"
+            },
+            {
+              "N": 6.0,
+              "coefOfVariation": 0.33718485269391074,
+              "mean": 15.516666666666667,
+              "sd": 5.231984964300516,
+              "se": 2.1359489174083213,
+              "v": "y"
+            }
+          ]
+        }
+      }
+    },
+    "paired_corrected_less": {
+      "analysis": "TTestPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "alternative": "less",
+        "student": true,
+        "wilcoxon": true,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeCorrection": true,
+        "effectSizeCi": true,
+        "descriptives": false,
+        "normalityTest": false,
+        "vovkSellke": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttest": {
+          "title": "Paired Samples T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": -8.715749050092299,
+              "d": -0.8087919096640579,
+              "df": 5.0,
+              "effectSizeSe": 0.10690040560743898,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "md": -11.966666666666667,
+              "p": 0.00016457622078179944,
+              "sed": 1.3729934854583659,
+              "sep": "-",
+              "test": "Student",
+              "upperCIeffectSize": 0.009808279489509067,
+              "upperCIlocationParameter": -9.20001837719695,
+              "v1": "x",
+              "v2": "y",
+              "zstat": null
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 0.0,
+              "d": -1.0,
+              "df": "",
+              "effectSizeSe": 0.425391775477627,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "md": -11.950000000000001,
+              "p": 0.015625000000000007,
+              "sed": "",
+              "sep": "",
+              "test": "Wilcoxon",
+              "upperCIeffectSize": -1.0,
+              "upperCIlocationParameter": -8.95,
+              "v1": "",
+              "v2": "",
+              "zstat": -2.2013981571160284
+            }
+          ]
+        }
+      }
+    },
+    "paired_greater": {
+      "analysis": "TTestPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "alternative": "greater",
+        "student": true,
+        "wilcoxon": false,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeCorrection": false,
+        "effectSizeCi": true,
+        "descriptives": false,
+        "normalityTest": false,
+        "vovkSellke": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttest": {
+          "title": "Paired Samples T-Test",
+          "rows": [
+            {
+              ".isNewGroup": false,
+              "d": -3.558189649812219,
+              "df": 5.0,
+              "effectSizeSe": 0.25124338611704317,
+              "lowerCIeffectSize": -5.403246042241499,
+              "lowerCIlocationParameter": -14.733314956136384,
+              "md": -11.966666666666667,
+              "p": 0.9998354237792182,
+              "sed": 1.3729934854583659,
+              "sep": "-",
+              "t": -8.715749050092299,
+              "upperCIeffectSize": "\u221e",
+              "upperCIlocationParameter": "\u221e",
+              "v1": "x",
+              "v2": "y"
+            }
+          ]
+        }
+      }
+    },
+    "one_all_two_sided": {
+      "analysis": "TTestOneSample",
+      "options": {
+        "dependent": [
+          "x",
+          "y"
+        ],
+        "testValue": 3.0,
+        "alternative": "twoSided",
+        "student": true,
+        "wilcoxon": true,
+        "zTest": true,
+        "zTestSd": 2.0,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeCi": true,
+        "descriptives": true,
+        "normalityTest": true,
+        "vovkSellke": true
+      },
+      "status": "complete",
+      "tables": {
+        "AssumptionChecks/collection/AssumptionChecks_ttestNormalTable": {
+          "title": "Test of Normality (Shapiro-Wilk)",
+          "rows": [
+            {
+              "W": 0.8290687993358289,
+              "p": 0.10555269623052076,
+              "v": "x"
+            },
+            {
+              "W": 0.7745280232423849,
+              "p": 0.03425571917929597,
+              "v": "y"
+            }
+          ]
+        },
+        "ttest": {
+          "title": "One Sample T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": 0.691564074808125,
+              "VovkSellkeMPR": 1.0,
+              "d": 0.28232985128664007,
+              "df": 5.0,
+              "effectSizeSe": 0.41630419015902465,
+              "lowerCIeffectSize": -0.5487738614053209,
+              "lowerCIlocationParameter": -1.4943803562124571,
+              "m": 0.5500000000000003,
+              "p": 0.5200028063740687,
+              "test": "Student",
+              "upperCIeffectSize": 1.0873285231788619,
+              "upperCIlocationParameter": 2.594380356212458,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 15.0,
+              "VovkSellkeMPR": 1.0,
+              "d": 0.4285714285714286,
+              "df": "",
+              "effectSizeSe": 0.425391775477627,
+              "lowerCIeffectSize": -0.40714283043216776,
+              "lowerCIlocationParameter": -1.5,
+              "m": 0.5,
+              "p": 0.43750000000000017,
+              "test": "Wilcoxon",
+              "upperCIeffectSize": 0.8736922123197925,
+              "upperCIlocationParameter": 2.8,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 0.6736096792653743,
+              "VovkSellkeMPR": 1.0,
+              "d": 0.27500000000000013,
+              "df": "",
+              "effectSizeSe": 0.41589511899035314,
+              "lowerCIeffectSize": -0.525151946059218,
+              "lowerCIlocationParameter": -1.050303892118436,
+              "m": 0.5500000000000003,
+              "p": 0.5005594978181391,
+              "test": "Z",
+              "upperCIeffectSize": 1.0751519460592185,
+              "upperCIlocationParameter": 2.150303892118437,
+              "v": "x"
+            },
+            {
+              ".isNewGroup": true,
+              "Statistic": 5.860002814043846,
+              "VovkSellkeMPR": 28.97542834901609,
+              "d": 2.392336130946827,
+              "df": 5.0,
+              "effectSizeSe": 0.8022505927822488,
+              "lowerCIeffectSize": 0.7306383177667816,
+              "lowerCIlocationParameter": 7.0260351777297885,
+              "m": 12.516666666666667,
+              "p": 0.0020513351230829406,
+              "test": "Student",
+              "upperCIeffectSize": 4.015753884319314,
+              "upperCIlocationParameter": 18.007298155603547,
+              "v": "y"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 21.0,
+              "VovkSellkeMPR": 3.396722210707474,
+              "d": 1.0,
+              "df": "",
+              "effectSizeSe": 0.425391775477627,
+              "lowerCIeffectSize": "",
+              "lowerCIlocationParameter": 7.199999999999999,
+              "m": 12.5,
+              "p": 0.031250000000000014,
+              "test": "Wilcoxon",
+              "upperCIeffectSize": "",
+              "upperCIlocationParameter": 18.0,
+              "v": "y"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 15.329723306918057,
+              "VovkSellkeMPR": 6.309250908268401e+49,
+              "d": 6.258333333333334,
+              "df": "",
+              "effectSizeSe": 1.852177459800381,
+              "lowerCIeffectSize": 5.4581813872741165,
+              "lowerCIlocationParameter": 10.916362774548233,
+              "m": 12.516666666666667,
+              "p": 4.840440041286858e-53,
+              "test": "Z",
+              "upperCIeffectSize": 7.058485279392553,
+              "upperCIlocationParameter": 14.116970558785106,
+              "v": "y"
+            }
+          ]
+        },
+        "ttestDescriptives/collection/ttestDescriptives_table": {
+          "title": "Descriptives",
+          "rows": [
+            {
+              "N": 6.0,
+              "coefOfVariation": 0.5487537954585396,
+              "mean": 3.5500000000000003,
+              "sd": 1.9480759738778157,
+              "se": 0.7952986860293434,
+              "v": "x"
+            },
+            {
+              "N": 6.0,
+              "coefOfVariation": 0.33718485269391074,
+              "mean": 15.516666666666667,
+              "sd": 5.231984964300516,
+              "se": 2.1359489174083213,
+              "v": "y"
+            }
+          ]
+        }
+      }
+    },
+    "one_greater": {
+      "analysis": "TTestOneSample",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "testValue": 2.0,
+        "alternative": "greater",
+        "student": true,
+        "wilcoxon": true,
+        "zTest": true,
+        "zTestSd": 1.5,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeCi": true,
+        "descriptives": false,
+        "normalityTest": false,
+        "vovkSellke": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttest": {
+          "title": "One Sample T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": 1.948953301731988,
+              "d": 0.7956568536259855,
+              "df": 5.0,
+              "effectSizeSe": 0.4684255391487889,
+              "lowerCIeffectSize": -0.019147966139639108,
+              "lowerCIlocationParameter": -0.052565323597318026,
+              "m": 1.5500000000000003,
+              "p": 0.05440794820498101,
+              "test": "Student",
+              "upperCIeffectSize": "\u221e",
+              "upperCIlocationParameter": "\u221e",
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 16.0,
+              "d": 0.5238095238095237,
+              "df": "",
+              "effectSizeSe": 0.425391775477627,
+              "lowerCIeffectSize": -0.16411284968737272,
+              "lowerCIlocationParameter": -0.19999999999999996,
+              "m": 1.5,
+              "p": 0.15625000000000006,
+              "test": "Wilcoxon",
+              "upperCIeffectSize": "\u221e",
+              "upperCIlocationParameter": "\u221e",
+              "v": "x"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": 2.5311394008759507,
+              "d": 1.0333333333333334,
+              "df": "",
+              "effectSizeSe": 0.505616601930898,
+              "lowerCIeffectSize": 0.36182465206711045,
+              "lowerCIlocationParameter": 0.5427369781006655,
+              "m": 1.5500000000000003,
+              "p": 0.005684632670363454,
+              "test": "Z",
+              "upperCIeffectSize": "\u221e",
+              "upperCIlocationParameter": "\u221e",
+              "v": "x"
+            }
+          ]
+        }
+      }
+    },
+    "one_less": {
+      "analysis": "TTestOneSample",
+      "options": {
+        "dependent": [
+          "y"
+        ],
+        "testValue": 20.0,
+        "alternative": "less",
+        "student": true,
+        "wilcoxon": false,
+        "zTest": true,
+        "zTestSd": 5.0,
+        "meanDifference": true,
+        "meanDifferenceCi": true,
+        "effectSize": true,
+        "effectSizeCi": true,
+        "descriptives": false,
+        "normalityTest": false,
+        "vovkSellke": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttest": {
+          "title": "One Sample T-Test",
+          "rows": [
+            {
+              ".isNewGroup": true,
+              "Statistic": -2.0989890239384743,
+              "d": -0.8569086807252946,
+              "df": 5.0,
+              "effectSizeSe": 0.4773444325207223,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "m": -4.4833333333333325,
+              "p": 0.04493423653137639,
+              "test": "Student",
+              "upperCIeffectSize": -0.024105389180428677,
+              "upperCIlocationParameter": -0.17929294178726352,
+              "v": "y"
+            },
+            {
+              ".isNewGroup": false,
+              "Statistic": -2.1963758026955826,
+              "d": -0.8966666666666665,
+              "df": "",
+              "effectSizeSe": 0.4833917589208494,
+              "lowerCIeffectSize": "-\u221e",
+              "lowerCIlocationParameter": "-\u221e",
+              "m": -4.4833333333333325,
+              "p": 0.014032528066156463,
+              "test": "Z",
+              "upperCIeffectSize": -0.22515798540044363,
+              "upperCIlocationParameter": -1.1257899270022178,
+              "v": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bis_default_two_sided": {
+      "analysis": "TTestBayesianIndependentSamples",
+      "options": {
+        "dependent": [
+          "x",
+          "y"
+        ],
+        "group": "group",
+        "test": "student",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "descriptives": true
+      },
+      "status": "complete",
+      "tables": {
+        "descriptivesContainer/collection/descriptivesContainer_table": {
+          "title": "Descriptives",
+          "rows": [
+            {
+              "N": 3,
+              "coefOfVariation": 0.16666666666666669,
+              "group": "A",
+              "lowerCI": 1.054758686474901,
+              "mean": 1.8,
+              "sd": 0.30000000000000004,
+              "se": 0.17320508075688776,
+              "upperCI": 2.545241313525099,
+              "variable": "x"
+            },
+            {
+              "N": 3,
+              "coefOfVariation": 0.0864636923576573,
+              "group": "B",
+              "lowerCI": 4.161625089920973,
+              "mean": 5.3,
+              "sd": 0.4582575694955837,
+              "se": 0.2645751311064589,
+              "upperCI": 6.438374910079027,
+              "variable": "x"
+            },
+            {
+              "N": 3,
+              "coefOfVariation": 0.051153906011945284,
+              "group": "A",
+              "lowerCI": 9.398510297002785,
+              "mean": 10.766666666666667,
+              "sd": 0.5507570547286109,
+              "se": 0.317979733805649,
+              "upperCI": 12.13482303633055,
+              "variable": "y"
+            },
+            {
+              "N": 3,
+              "coefOfVariation": 0.03285359268986543,
+              "group": "B",
+              "lowerCI": 18.61264626903444,
+              "mean": 20.266666666666666,
+              "sd": 0.6658328118479394,
+              "se": 0.3844187531556933,
+              "upperCI": 21.920687064298892,
+              "variable": "y"
+            }
+          ]
+        },
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Independent Samples T-Test",
+          "rows": [
+            {
+              "BF": 44.776675593552135,
+              "error": 0.000526173166771571,
+              "variable": "x"
+            },
+            {
+              "BF": 208.78105425795962,
+              "error": 0.00035822948797929765,
+              "variable": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bis_default_less_bf01": {
+      "analysis": "TTestBayesianIndependentSamples",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "group": "group",
+        "test": "student",
+        "bayesFactorType": "BF01",
+        "alternative": "less",
+        "effectSizeStandardized": "default",
+        "priorWidth": 1.0,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Independent Samples T-Test",
+          "rows": [
+            {
+              "BF": 0.008159965313269488,
+              "error": 4.371652366274226e-06,
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    },
+    "bis_informed_t": {
+      "analysis": "TTestBayesianIndependentSamples",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "group": "group",
+        "test": "student",
+        "bayesFactorType": "LogBF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "informative",
+        "informativeStandardizedEffectSize": "t",
+        "informativeTLocation": 0.5,
+        "informativeTScale": 0.5,
+        "informativeTDf": 3.0,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Independent Samples T-Test",
+          "rows": [
+            {
+              "BF": 0.9904103946003571,
+              "error": 0.00310210338154567,
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    },
+    "bis_informed_normal_greater": {
+      "analysis": "TTestBayesianIndependentSamples",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "group": "group",
+        "test": "student",
+        "bayesFactorType": "BF10",
+        "alternative": "greater",
+        "effectSizeStandardized": "informative",
+        "informativeStandardizedEffectSize": "normal",
+        "informativeNormalMean": 0.0,
+        "informativeNormalStd": 0.8,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Independent Samples T-Test",
+          "rows": [
+            {
+              "BF": 0.31037849218255054,
+              "error": "",
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    },
+    "bis_mann_whitney": {
+      "analysis": "TTestBayesianIndependentSamples",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "group": "group",
+        "test": "wilcoxon",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "wilcoxonSamples": 500,
+        "setSeed": true,
+        "seed": 42,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Mann-Whitney U Test",
+          "rows": [
+            {
+              "BF": 1.278573739797743,
+              "error": 0.0,
+              "rHat": 1.0018305373664536,
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    },
+    "bps_default_two_sided": {
+      "analysis": "TTestBayesianPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "test": "student",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "descriptives": true
+      },
+      "status": "complete",
+      "tables": {
+        "descriptivesContainer/collection/descriptivesContainer_table": {
+          "title": "Descriptives",
+          "rows": [
+            {
+              "N": 6,
+              "coefOfVariation": 0.5487537954585396,
+              "lowerCI": 1.5056196437875422,
+              "mean": 3.5500000000000003,
+              "sd": 1.9480759738778157,
+              "se": 0.7952986860293434,
+              "upperCI": 5.594380356212458,
+              "variable": "x"
+            },
+            {
+              "N": 6,
+              "coefOfVariation": 0.33718485269391074,
+              "lowerCI": 10.026035177729788,
+              "mean": 15.516666666666667,
+              "sd": 5.231984964300516,
+              "se": 2.1359489174083213,
+              "upperCI": 21.007298155603547,
+              "variable": "y"
+            }
+          ]
+        },
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Paired Samples T-Test",
+          "rows": [
+            {
+              "BF": 94.73135571257444,
+              "error": 1.1849240553712107e-06,
+              "separator": "-",
+              "variable1": "x",
+              "variable2": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bps_default_less": {
+      "analysis": "TTestBayesianPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "test": "student",
+        "bayesFactorType": "LogBF10",
+        "alternative": "less",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Paired Samples T-Test",
+          "rows": [
+            {
+              "BF": 5.243464450893569,
+              "error": 3.232618860607917e-07,
+              "separator": "-",
+              "variable1": "x",
+              "variable2": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bps_informed_cauchy": {
+      "analysis": "TTestBayesianPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "test": "student",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "informative",
+        "informativeStandardizedEffectSize": "cauchy",
+        "informativeCauchyLocation": -1.0,
+        "informativeCauchyScale": 0.5,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Paired Samples T-Test",
+          "rows": [
+            {
+              "BF": 188.99695296084312,
+              "error": 1.2886439963392422e-06,
+              "separator": "-",
+              "variable1": "x",
+              "variable2": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bps_wilcoxon": {
+      "analysis": "TTestBayesianPairedSamples",
+      "options": {
+        "pairs": [
+          [
+            "x",
+            "y"
+          ]
+        ],
+        "test": "wilcoxon",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "wilcoxonSamples": 500,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Wilcoxon Signed-Rank Test",
+          "rows": [
+            {
+              "BF": 8.907079464232586,
+              "error": 0.0,
+              "rHat": 1.5794039910786235,
+              "separator": "-",
+              "variable1": "x",
+              "variable2": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bos_default_two_sided": {
+      "analysis": "TTestBayesianOneSample",
+      "options": {
+        "dependent": [
+          "x",
+          "y"
+        ],
+        "testValue": 3.0,
+        "test": "student",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "descriptives": true
+      },
+      "status": "complete",
+      "tables": {
+        "descriptivesContainer/collection/descriptivesContainer_table": {
+          "title": "Descriptives",
+          "rows": [
+            {
+              "N": 6,
+              "coefOfVariation": 0.5487537954585396,
+              "lowerCI": 1.5056196437875422,
+              "mean": 3.5500000000000003,
+              "sd": 1.9480759738778157,
+              "se": 0.7952986860293434,
+              "upperCI": 5.594380356212458,
+              "variable": "x"
+            },
+            {
+              "N": 6,
+              "coefOfVariation": 0.33718485269391074,
+              "lowerCI": 10.026035177729788,
+              "mean": 15.516666666666667,
+              "sd": 5.231984964300516,
+              "se": 2.1359489174083213,
+              "upperCI": 21.007298155603547,
+              "variable": "y"
+            }
+          ]
+        },
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian One Sample T-Test",
+          "rows": [
+            {
+              "BF": 0.45218940946902,
+              "error": 0.0045302258254604445,
+              "variable": "x"
+            },
+            {
+              "BF": 23.0129708534211,
+              "error": 0.001179834538275691,
+              "variable": "y"
+            }
+          ]
+        }
+      }
+    },
+    "bos_default_greater_bf01": {
+      "analysis": "TTestBayesianOneSample",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "testValue": 2.0,
+        "test": "student",
+        "bayesFactorType": "BF01",
+        "alternative": "greater",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian One Sample T-Test",
+          "rows": [
+            {
+              "BF": 0.450583876904577,
+              "error": 0.00010582445334935772,
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    },
+    "bos_informed_normal": {
+      "analysis": "TTestBayesianOneSample",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "testValue": 2.0,
+        "test": "student",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "informative",
+        "informativeStandardizedEffectSize": "normal",
+        "informativeNormalMean": 0.5,
+        "informativeNormalStd": 1.0,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian One Sample T-Test",
+          "rows": [
+            {
+              "BF": 1.9186937901770313,
+              "error": "",
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    },
+    "bos_wilcoxon": {
+      "analysis": "TTestBayesianOneSample",
+      "options": {
+        "dependent": [
+          "x"
+        ],
+        "testValue": 2.0,
+        "test": "wilcoxon",
+        "bayesFactorType": "BF10",
+        "alternative": "twoSided",
+        "effectSizeStandardized": "default",
+        "priorWidth": 0.707,
+        "wilcoxonSamples": 500,
+        "descriptives": false
+      },
+      "status": "complete",
+      "tables": {
+        "ttestContainer/collection/ttestContainer_ttestTable": {
+          "title": "Bayesian Wilcoxon Signed-Rank Test",
+          "rows": [
+            {
+              "BF": 0.7958789131179365,
+              "error": 16.0,
+              "rHat": 1.0008226021398972,
+              "variable": "x"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

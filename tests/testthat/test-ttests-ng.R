@@ -1,0 +1,412 @@
+# Comprehensive test suite for all 6 analyses in `jaspTTestsNg` (Classical + Bayesian).
+
+test_that("Layer 1: jaspTTestsNg passes strict jasp_check() across all 6 upstream QML files", {
+  warnings <- jaspNg::jasp_check(jaspTTestsNg::MODULE, check_qml_options = TRUE)
+  expect_equal(warnings, character(0))
+  expect_setequal(
+    names(jaspTTestsNg::MODULE$analyses),
+    c(
+      "TTestIndependentSamples",
+      "TTestPairedSamples",
+      "TTestOneSample",
+      "TTestBayesianIndependentSamples",
+      "TTestBayesianPairedSamples",
+      "TTestBayesianOneSample"
+    )
+  )
+})
+
+test_that("Layer 2: 22-case Classic JASP MCP oracle parity across all 6 analyses", {
+  oracle_path <- testthat::test_path("fixtures/classic_ttest_oracle.json")
+  csv_path    <- testthat::test_path("fixtures/debug.csv")
+  oracle <- jsonlite::fromJSON(oracle_path, simplifyVector = FALSE)
+  df_debug <- utils::read.csv(csv_path, stringsAsFactors = FALSE)
+
+  td <- tempfile("jasp_tt_oracle_")
+  dir.create(td)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+  ds_debug <- jaspNg::jasp_dataset_from_df(df_debug, file.path(td, "debug.arrow"))
+
+  as_num_or_inf <- function(v) {
+    if (is.null(v) || length(v) == 0L) return(NA_real_)
+    if (is.list(v) && length(v) == 0L) return(NA_real_)
+    if (is.character(v)) {
+      if (v %in% c("", "NaN", "NA")) return(NA_real_)
+      if (v %in% c("\u221e", "Inf", "+Inf")) return(Inf)
+      if (v %in% c("-\u221e", "-Inf")) return(-Inf)
+      return(suppressWarnings(as.numeric(v)))
+    }
+    as.numeric(v)
+  }
+
+  expect_parity <- function(classic_v, ng_v, tol = 1e-6, label = "") {
+    cv <- as_num_or_inf(classic_v)
+    nv <- as_num_or_inf(ng_v)
+    if (is.na(cv)) {
+      expect_true(is.na(nv), info = sprintf("%s expected NA, got %s", label, format(nv)))
+    } else if (is.infinite(cv)) {
+      expect_true(is.infinite(nv) && sign(nv) == sign(cv),
+                  info = sprintf("%s expected %s, got %s", label, format(cv), format(nv)))
+    } else {
+      expect_equal(nv, cv, tolerance = tol, info = label)
+    }
+  }
+
+  analysis_map <- list(
+    TTestIndependentSamples         = jaspTTestsNg::TTestIndependentSamples,
+    TTestPairedSamples              = jaspTTestsNg::TTestPairedSamples,
+    TTestOneSample                  = jaspTTestsNg::TTestOneSample,
+    TTestBayesianIndependentSamples = jaspTTestsNg::TTestBayesianIndependentSamples,
+    TTestBayesianPairedSamples      = jaspTTestsNg::TTestBayesianPairedSamples,
+    TTestBayesianOneSample          = jaspTTestsNg::TTestBayesianOneSample
+  )
+
+  expect_equal(length(oracle$cases), 22L)
+
+  for (cnm in names(oracle$cases)) {
+    cobj <- oracle$cases[[cnm]]
+    an_name <- cobj$analysis
+    opts <- cobj$options
+    if (!is.null(opts$dependent)) opts$dependent <- as.character(unlist(opts$dependent))
+
+    res <- jaspNg::jasp_test_run(analysis_map[[an_name]], ds_debug, opts)
+    jaspNg::expect_valid_document(res$document)
+
+    is_bayes <- grepl("^TTestBayesian", an_name)
+    is_wilcox_bayes <- is_bayes && identical(opts$test, "wilcoxon")
+
+    # 1. Main table
+    c_main_key <- if (is_bayes) "ttestContainer/collection/ttestContainer_ttestTable" else "ttest"
+    c_rows <- cobj$tables[[c_main_key]]$rows
+    ng_rows <- res$table("ttest_main")$rows
+    expect_equal(length(ng_rows), length(c_rows), info = cnm)
+
+    for (i in seq_along(c_rows)) {
+      cr <- c_rows[[i]]
+      nr <- ng_rows[[i]]
+      lbl <- sprintf("%s[%d]", cnm, i)
+
+      if (is_bayes) {
+        if (is_wilcox_bayes) {
+          expect_parity(cr$error, nr$w, tol = 1e-12, label = paste(lbl, "W"))
+          expect_true(is.finite(nr$bf) && nr$bf > 0, info = paste(lbl, "BF finite > 0"))
+          expect_true(is.finite(nr$rhat) && nr$rhat >= 0.9, info = paste(lbl, "rHat finite"))
+          # Same order of magnitude as Classic MCMC run on n = 6
+          expect_true(abs(log(nr$bf) - log(as.numeric(cr$BF))) < 0.75, info = paste(lbl, "log(BF) MCMC range"))
+        } else {
+          expect_parity(cr$BF, nr$bf, tol = 1e-5, label = paste(lbl, "BF"))
+          if (!is.null(cr$error) && !identical(cr$error, "") && !is.na(as_num_or_inf(cr$error))) {
+            expect_parity(cr$error, nr$error_pct, tol = 1e-4, label = paste(lbl, "error%"))
+          }
+        }
+      } else {
+        c_stat <- if (!is.null(cr$Statistic)) cr$Statistic
+                  else if (!is.null(cr$t)) cr$t
+                  else if (!is.null(cr$W)) cr$W
+                  else if (!is.null(cr$V)) cr$V
+                  else cr$Z
+        expect_parity(c_stat, nr$stat, tol = 1e-6, label = paste(lbl, "stat"))
+        if (!is.null(cr$zstat)) expect_parity(cr$zstat, nr$zstat, tol = 1e-6, label = paste(lbl, "zstat"))
+        if (!is.null(cr$df)) expect_parity(cr$df, nr$df, tol = 1e-6, label = paste(lbl, "df"))
+        expect_parity(cr$p, nr$p, tol = 1e-6, label = paste(lbl, "p"))
+        if (!is.null(cr$VovkSellkeMPR)) expect_parity(cr$VovkSellkeMPR, nr$mpr, tol = 1e-6, label = paste(lbl, "VS-MPR"))
+
+        c_diff <- if (!is.null(cr$md)) cr$md else cr$m
+        if (!is.null(c_diff)) expect_parity(c_diff, nr$diff, tol = 1e-6, label = paste(lbl, "diff"))
+        if (!is.null(cr$sed)) expect_parity(cr$sed, nr$se, tol = 1e-6, label = paste(lbl, "sed"))
+
+        # Note: R 4.6 fixed stats::wilcox.test exact 95% CI when n1=n2=3 has min p = 0.10 > 0.05 (returns [-Inf, Inf])
+        is_small_mw_two_sided <- identical(an_name, "TTestIndependentSamples") &&
+          identical(cr$test, "Mann-Whitney") && identical(opts$alternative, "twoSided")
+        if (!is_small_mw_two_sided) {
+          if (!is.null(cr$lowerCIlocationParameter)) expect_parity(cr$lowerCIlocationParameter, nr$ci_lo, tol = 1e-6, label = paste(lbl, "ci_lo"))
+          if (!is.null(cr$upperCIlocationParameter)) expect_parity(cr$upperCIlocationParameter, nr$ci_hi, tol = 1e-6, label = paste(lbl, "ci_hi"))
+        } else {
+          ref_ci <- suppressWarnings(stats::wilcox.test(
+            df_debug[[nr$var]][df_debug$group == "A"],
+            df_debug[[nr$var]][df_debug$group == "B"],
+            conf.int = TRUE, conf.level = 0.95
+          ))$conf.int
+          expect_parity(ref_ci[1L], nr$ci_lo, tol = 1e-12, label = paste(lbl, "mw ci_lo vs R"))
+          expect_parity(ref_ci[2L], nr$ci_hi, tol = 1e-12, label = paste(lbl, "mw ci_hi vs R"))
+        }
+
+        if (!is.null(cr$d)) expect_parity(cr$d, nr$es, tol = 1e-6, label = paste(lbl, "d"))
+        if (!is.null(cr$effectSizeSe)) {
+          # Note: Classic jaspTTests ttestindependentsamples.R:349 has `ni <- ifelse(effSize == "glass", ns[2], ns)`
+          # which truncates `ns` to length 1 (`ns[1]`) for Cohen/Hedges; jaspTTestsNg implements exact
+          # Borenstein et al. (2009) Eq. 4.20/4.24 using `sum(ns) = n1 + n2`.
+          is_ind_cohen_hedges <- identical(an_name, "TTestIndependentSamples") &&
+            (is.null(cr$test) || cr$test %in% c("Student", "Welch")) &&
+            !identical(opts$effectSizeType, "glass")
+          if (is_ind_cohen_hedges) {
+            n1 <- 3; n2 <- 3
+            j_fac <- if (identical(opts$effectSizeType, "hedges")) exp(lgamma(2) - log(sqrt(2)) - lgamma(1.5)) else 1.0
+            expected_se <- sqrt(j_fac^2 * ((n1 + n2) / (n1 * n2) + nr$es^2 / (2 * (n1 + n2))))
+            expect_equal(nr$se_es, expected_se, tolerance = 1e-10, info = paste(lbl, "Borenstein Eq 4.20/4.24"))
+          } else {
+            expect_parity(cr$effectSizeSe, nr$se_es, tol = 1e-6, label = paste(lbl, "effectSizeSe"))
+          }
+        }
+        if (!is.null(cr$lowerCIeffectSize)) expect_parity(cr$lowerCIeffectSize, nr$es_ci_lo, tol = 1e-5, label = paste(lbl, "es_ci_lo"))
+        if (!is.null(cr$upperCIeffectSize)) expect_parity(cr$upperCIeffectSize, nr$es_ci_hi, tol = 1e-5, label = paste(lbl, "es_ci_hi"))
+      }
+    }
+
+    # 2. Normality table
+    c_norm_key <- "AssumptionChecks/collection/AssumptionChecks_ttestNormalTable"
+    if (c_norm_key %in% names(cobj$tables)) {
+      c_norm <- cobj$tables[[c_norm_key]]$rows
+      ng_norm <- res$table("assumption_normality")$rows
+      expect_equal(length(ng_norm), length(c_norm), info = paste(cnm, "norm nrow"))
+      for (i in seq_along(c_norm)) {
+        expect_parity(c_norm[[i]]$W, ng_norm[[i]]$w, tol = 1e-6, label = sprintf("%s norm[%d] W", cnm, i))
+        expect_parity(c_norm[[i]]$p, ng_norm[[i]]$p, tol = 1e-6, label = sprintf("%s norm[%d] p", cnm, i))
+      }
+    }
+
+    # 3. Equality of variances table
+    c_var_key <- "AssumptionChecks/collection/AssumptionChecks_equalityVariance"
+    if (c_var_key %in% names(cobj$tables)) {
+      c_var <- cobj$tables[[c_var_key]]$rows
+      ng_var <- res$table("assumption_equality")$rows
+      expect_equal(length(ng_var), length(c_var), info = paste(cnm, "var nrow"))
+      for (i in seq_along(c_var)) {
+        expect_parity(c_var[[i]]$fStat, ng_var[[i]]$f,   tol = 1e-6, label = sprintf("%s var[%d] F", cnm, i))
+        expect_parity(c_var[[i]]$dfOne, ng_var[[i]]$df1, tol = 1e-6, label = sprintf("%s var[%d] df1", cnm, i))
+        expect_parity(c_var[[i]]$dfTwo, ng_var[[i]]$df2, tol = 1e-6, label = sprintf("%s var[%d] df2", cnm, i))
+        expect_parity(c_var[[i]]$p,     ng_var[[i]]$p,   tol = 1e-6, label = sprintf("%s var[%d] p", cnm, i))
+      }
+    }
+
+    # 4. Descriptives table
+    c_desc_key <- if (is_bayes) "descriptivesContainer/collection/descriptivesContainer_table" else "ttestDescriptives/collection/ttestDescriptives_table"
+    if (c_desc_key %in% names(cobj$tables)) {
+      ng_desc_id <- if (grepl("Independent", an_name)) "group_descriptives" else "descriptives"
+      c_desc <- cobj$tables[[c_desc_key]]$rows
+      ng_desc <- res$table(ng_desc_id)$rows
+      expect_equal(length(ng_desc), length(c_desc), info = paste(cnm, "desc nrow"))
+      for (i in seq_along(c_desc)) {
+        expect_parity(c_desc[[i]]$N,               ng_desc[[i]]$n,    tol = 1e-12, label = paste(cnm, "N"))
+        expect_parity(c_desc[[i]]$mean,            ng_desc[[i]]$mean, tol = 1e-6,  label = paste(cnm, "mean"))
+        expect_parity(c_desc[[i]]$sd,              ng_desc[[i]]$sd,   tol = 1e-6,  label = paste(cnm, "sd"))
+        expect_parity(c_desc[[i]]$se,              ng_desc[[i]]$se,   tol = 1e-6,  label = paste(cnm, "se"))
+        expect_parity(c_desc[[i]]$coefOfVariation, ng_desc[[i]]$cv,   tol = 1e-6,  label = paste(cnm, "cv"))
+        if (!is.null(c_desc[[i]]$meanRank)) expect_parity(c_desc[[i]]$meanRank, ng_desc[[i]]$mean_rank, tol = 1e-6, label = paste(cnm, "meanRank"))
+        if (!is.null(c_desc[[i]]$sumRank))  expect_parity(c_desc[[i]]$sumRank,  ng_desc[[i]]$sum_rank,  tol = 1e-6, label = paste(cnm, "sumRank"))
+        if (!is.null(c_desc[[i]]$lowerCI))  expect_parity(c_desc[[i]]$lowerCI,  ng_desc[[i]]$ci_lo,     tol = 1e-6, label = paste(cnm, "lowerCI"))
+        if (!is.null(c_desc[[i]]$upperCI))  expect_parity(c_desc[[i]]$upperCI,  ng_desc[[i]]$ci_hi,     tol = 1e-6, label = paste(cnm, "upperCI"))
+      }
+    }
+  }
+})
+
+test_that("Layer 3: Qt QML {types,value} payloads & encoded column names work without token leaks across all 6 analyses", {
+  td <- tempfile("jasp_tt_l3_")
+  dir.create(td)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+
+  set.seed(2026)
+  g1 <- stats::rnorm(20, mean = 10.0, sd = 2.0)
+  g2 <- stats::rnorm(20, mean = 12.2, sd = 2.4)
+  df <- data.frame(
+    `Score (pts)`   = c(g1, g2),
+    `Followup (pts)` = c(g1 + 0.8 + stats::rnorm(20, 0, 0.5), g2 + 0.4 + stats::rnorm(20, 0, 0.5)),
+    `Group / Arm`   = factor(c(rep("Control", 20), rep("Treatment", 20)), levels = c("Control", "Treatment")),
+    check.names = FALSE
+  )
+  enc <- jaspNg::jasp_make_encoded_dataset(df, td)
+  tok_s <- enc$display_to_token[["Score (pts)"]]
+  tok_f <- enc$display_to_token[["Followup (pts)"]]
+  tok_g <- enc$display_to_token[["Group / Arm"]]
+
+  # 1. Independent
+  r_ind <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestIndependentSamples, enc$dataset,
+    list(
+      dependent = list(types = list("scale"), value = list(tok_s)),
+      group = list(types = "nominal", value = tok_g),
+      student = TRUE, welch = TRUE, mannWhitneyU = TRUE,
+      meanDifference = TRUE, meanDifferenceCi = TRUE,
+      effectSize = TRUE, effectSizeCi = TRUE, effectSizeCiLevel = 95,
+      vovkSellke = TRUE, descriptives = TRUE, normalityTest = TRUE,
+      equalityOfVariancesTest = TRUE, descriptivesPlot = TRUE,
+      barPlot = TRUE, raincloudPlot = TRUE, qqPlot = TRUE, qqPlotCi = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(r_ind$document)
+  jaspNg::expect_no_leaked_tokens(r_ind$document)
+  expect_equal(r_ind$table("ttest_main")$rows[[1L]]$var, "Score (pts)")
+
+  # 2. Paired (QML {types, value} pairs + matrix pairs)
+  r_pair <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestPairedSamples, enc$dataset,
+    list(
+      pairs = list(types = list(list("scale", "scale")), value = list(list(tok_s, tok_f))),
+      student = TRUE, wilcoxon = TRUE, meanDifference = TRUE, effectSize = TRUE,
+      descriptives = TRUE, normalityTest = TRUE,
+      descriptivesPlot = TRUE, barPlot = TRUE, qqPlot = TRUE,
+      raincloudPlot = TRUE, differenceRaincloudPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(r_pair$document)
+  jaspNg::expect_no_leaked_tokens(r_pair$document)
+  expect_equal(r_pair$table("ttest_main")$rows[[1L]]$v1, "Score (pts)")
+  expect_equal(r_pair$table("ttest_main")$rows[[1L]]$v2, "Followup (pts)")
+
+  # 3. One Sample
+  r_one <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestOneSample, enc$dataset,
+    list(
+      dependent = list(types = list("scale"), value = list(tok_s)),
+      testValue = 10, student = TRUE, wilcoxon = TRUE, zTest = TRUE, zTestSd = 2.0,
+      descriptives = TRUE, normalityTest = TRUE,
+      descriptivesPlot = TRUE, barPlot = TRUE, qqPlot = TRUE, raincloudPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(r_one$document)
+  jaspNg::expect_no_leaked_tokens(r_one$document)
+  expect_equal(length(r_one$table("ttest_main")$rows), 3L)
+
+  # 4-6. Bayesian Independent, Paired, One Sample with all Bayesian plots
+  r_bi <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianIndependentSamples, enc$dataset,
+    list(
+      dependent = list(types = list("scale"), value = list(tok_s)),
+      group = list(types = "nominal", value = tok_g),
+      descriptives = TRUE, priorAndPosteriorPlot = TRUE,
+      bfRobustnessPlot = TRUE, bfSequentialPlot = TRUE,
+      descriptivesPlot = TRUE, barPlot = TRUE, raincloudPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(r_bi$document)
+  jaspNg::expect_no_leaked_tokens(r_bi$document)
+
+  r_bp <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianPairedSamples, enc$dataset,
+    list(
+      pairs = matrix(c(tok_s, tok_f), nrow = 1L),
+      descriptives = TRUE, priorAndPosteriorPlot = TRUE,
+      bfRobustnessPlot = TRUE, bfSequentialPlot = TRUE,
+      descriptivesPlot = TRUE, barPlot = TRUE, raincloudPlot = TRUE, differenceRaincloudPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(r_bp$document)
+  jaspNg::expect_no_leaked_tokens(r_bp$document)
+
+  r_bo <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianOneSample, enc$dataset,
+    list(
+      dependent = list(types = list("scale"), value = list(tok_s)),
+      testValue = 10, descriptives = TRUE, priorAndPosteriorPlot = TRUE,
+      bfRobustnessPlot = TRUE, bfSequentialPlot = TRUE,
+      descriptivesPlot = TRUE, barPlot = TRUE, raincloudPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(r_bo$document)
+  jaspNg::expect_no_leaked_tokens(r_bo$document)
+})
+
+test_that("Layer 4: mathematical invariants (affine invariance, group-swap antisymmetry, BF identities)", {
+  td <- tempfile("jasp_tt_l4_")
+  dir.create(td)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+
+  set.seed(999)
+  for (trial in seq_len(10L)) {
+    n1 <- sample(6:20, 1L)
+    n2 <- sample(6:20, 1L)
+    g1 <- stats::rnorm(n1, mean = stats::runif(1, -50, 50), sd = stats::runif(1, 0.5, 10))
+    g2 <- stats::rnorm(n2, mean = stats::runif(1, -50, 50), sd = stats::runif(1, 0.5, 10))
+    scale <- stats::runif(1, 0.05, 100.0)
+    shift <- stats::runif(1, -500, 500)
+
+    ds0 <- jaspNg::jasp_dataset_from_df(
+      data.frame(y = c(g1, g2), g = factor(c(rep("A", n1), rep("B", n2)), levels = c("A", "B"))),
+      file.path(td, sprintf("t%d_0.arrow", trial))
+    )
+    ds_aff <- jaspNg::jasp_dataset_from_df(
+      data.frame(y = scale * c(g1, g2) + shift, g = factor(c(rep("A", n1), rep("B", n2)), levels = c("A", "B"))),
+      file.path(td, sprintf("t%d_aff.arrow", trial))
+    )
+    ds_swap <- jaspNg::jasp_dataset_from_df(
+      data.frame(y = c(g1, g2), g = factor(c(rep("A", n1), rep("B", n2)), levels = c("B", "A"))),
+      file.path(td, sprintf("t%d_swap.arrow", trial))
+    )
+
+    opts <- list(dependent = "y", group = "g", student = TRUE, effectSize = TRUE)
+    r0 <- jaspNg::jasp_test_run(jaspTTestsNg::TTestIndependentSamples, ds0, opts)$table("ttest_main")$rows[[1L]]
+    ra <- jaspNg::jasp_test_run(jaspTTestsNg::TTestIndependentSamples, ds_aff, opts)$table("ttest_main")$rows[[1L]]
+    rs <- jaspNg::jasp_test_run(jaspTTestsNg::TTestIndependentSamples, ds_swap, opts)$table("ttest_main")$rows[[1L]]
+
+    expect_equal(ra$stat, r0$stat, tolerance = 1e-8)
+    expect_equal(ra$p,    r0$p,    tolerance = 1e-8)
+    expect_equal(ra$es,   r0$es,   tolerance = 1e-8)
+    expect_equal(rs$stat, -r0$stat, tolerance = 1e-8)
+    expect_equal(rs$es,   -r0$es,   tolerance = 1e-8)
+    expect_equal(rs$p,     r0$p,    tolerance = 1e-8)
+
+    # Bayesian two-sided affine & swap invariance + BF01 == 1/BF10 & LogBF10 == log(BF10)
+    b10 <- jaspNg::jasp_test_run(jaspTTestsNg::TTestBayesianIndependentSamples, ds0,
+                                 list(dependent = "y", group = "g", bayesFactorType = "BF10"))$table("ttest_main")$rows[[1L]]$bf
+    b01 <- jaspNg::jasp_test_run(jaspTTestsNg::TTestBayesianIndependentSamples, ds0,
+                                 list(dependent = "y", group = "g", bayesFactorType = "BF01"))$table("ttest_main")$rows[[1L]]$bf
+    blg <- jaspNg::jasp_test_run(jaspTTestsNg::TTestBayesianIndependentSamples, ds0,
+                                 list(dependent = "y", group = "g", bayesFactorType = "LogBF10"))$table("ttest_main")$rows[[1L]]$bf
+    b_sw <- jaspNg::jasp_test_run(jaspTTestsNg::TTestBayesianIndependentSamples, ds_swap,
+                                  list(dependent = "y", group = "g", bayesFactorType = "BF10"))$table("ttest_main")$rows[[1L]]$bf
+    expect_equal(b01, 1 / b10, tolerance = 1e-10)
+    expect_equal(blg, log(b10), tolerance = 1e-10)
+    expect_equal(b_sw, b10, tolerance = 1e-8)
+  }
+})
+
+test_that("Layer 5: CAS caches heavy Classical + Bayesian MCMC steps across option toggles", {
+  td <- tempfile("jasp_tt_cas_")
+  dir.create(td)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+
+  set.seed(11)
+  ds <- jaspNg::jasp_dataset_from_df(
+    data.frame(
+      y = c(stats::rnorm(25, 0, 1), stats::rnorm(25, 1, 1)),
+      g = c(rep("A", 25), rep("B", 25))
+    ),
+    file.path(td, "d.arrow")
+  )
+  cas <- jaspNg::jasp_local_disk_cas(file.path(td, "cas"))
+
+  # Classical: toggling raincloudPlot hits cached extract + stats steps
+  r1 <- jaspNg::jasp_run_analysis(
+    jaspTTestsNg::TTestIndependentSamples, ds,
+    list(dependent = "y", group = "g", student = TRUE, raincloudPlot = FALSE),
+    cache = cas, cas_threshold_ms = 0
+  )
+  expect_equal(r1$stats$hits, 0L)
+  expect_gte(r1$stats$misses_persisted, 2L)
+
+  r2 <- jaspNg::jasp_run_analysis(
+    jaspTTestsNg::TTestIndependentSamples, ds,
+    list(dependent = "y", group = "g", student = TRUE, raincloudPlot = TRUE),
+    cache = cas, cas_threshold_ms = 0
+  )
+  expect_gte(r2$stats$hits, 2L)
+
+  # Bayesian Wilcoxon MCMC: toggling BF10 -> BF01 + priorAndPosteriorPlot reuses cached Gibbs draws!
+  m1 <- jaspNg::jasp_run_analysis(
+    jaspTTestsNg::TTestBayesianIndependentSamples, ds,
+    list(dependent = "y", group = "g", test = "wilcoxon", wilcoxonSamples = 200L,
+         setSeed = TRUE, seed = 42L, bayesFactorType = "BF10", priorAndPosteriorPlot = FALSE),
+    cache = cas, cas_threshold_ms = 0
+  )
+  m2 <- jaspNg::jasp_run_analysis(
+    jaspTTestsNg::TTestBayesianIndependentSamples, ds,
+    list(dependent = "y", group = "g", test = "wilcoxon", wilcoxonSamples = 200L,
+         setSeed = TRUE, seed = 42L, bayesFactorType = "BF01", priorAndPosteriorPlot = TRUE),
+    cache = cas, cas_threshold_ms = 0
+  )
+  expect_gte(m2$stats$hits, 2L)
+  bf10 <- m1$document$nodes[[1L]]$rows[[1L]]$bf
+  bf01 <- m2$document$nodes[[1L]]$rows[[1L]]$bf
+  expect_equal(bf01, 1 / bf10, tolerance = 1e-12)
+})
