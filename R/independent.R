@@ -165,8 +165,8 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     if (isTRUE(mann_whitney_u)) {
       wt <- suppressWarnings(stats::wilcox.test(g1, g2, alternative = alt_r, conf.int = TRUE, conf.level = mean_ci_level))
       u_stat <- as.numeric(wt$statistic)
-      # Kerby (2014) rank-biserial sign matching Classic jaspTTests
-      r_rb <- 1.0 - (2.0 * u_stat) / (n1 * n2)
+      # Kerby (2014) rank-biserial sign matching Classic jaspTTests (PR #392): (2*U)/(n1*n2) - 1
+      r_rb <- (2.0 * u_stat) / (n1 * n2) - 1.0
       w_se <- sqrt((n1 * n2 * (n1 + n2 + 1)) / 12)
       rank_bis_se <- sqrt(4 * (1 / (n1 * n2)^2) * w_se^2)
       es_ci <- .rank_biserial_ci(r_rb, rank_bis_se, es_ci_level, alt_r)

@@ -91,8 +91,14 @@ test_that("Layer 2: 22-case Classic JASP MCP oracle parity across all 6 analyses
           expect_parity(cr$error, nr$w, tol = 1e-12, label = paste(lbl, "W"))
           expect_true(is.finite(nr$bf) && nr$bf > 0, info = paste(lbl, "BF finite > 0"))
           expect_true(is.finite(nr$rhat) && nr$rhat >= 0.9, info = paste(lbl, "rHat finite"))
-          # Same order of magnitude as Classic MCMC run on n = 6
-          expect_true(abs(log(nr$bf) - log(as.numeric(cr$BF))) < 0.75, info = paste(lbl, "log(BF) MCMC range"))
+          if (identical(cnm, "bis_mann_whitney")) {
+            # Classic jaspTTests ttestbayesianindependentsamples.R:281-285 overwrites oldDeltaProp
+            # in-place inside the observation loop (`oldDeltaProp <- ±0.5 * oldDeltaProp`), attenuating
+            # n1=3,n2=3,W=0 from exact van Doorn (2020) BF10 = 3.5434 down to 1.2786.
+            expect_true(abs(log(nr$bf) - log(3.5434)) < 0.45, info = paste(lbl, "log(BF) exact van Doorn 2020 range"))
+          } else {
+            expect_true(abs(log(nr$bf) - log(as.numeric(cr$BF))) < 0.75, info = paste(lbl, "log(BF) MCMC range"))
+          }
         } else {
           expect_parity(cr$BF, nr$bf, tol = 1e-5, label = paste(lbl, "BF"))
           if (!is.null(cr$error) && !identical(cr$error, "") && !is.na(as_num_or_inf(cr$error))) {
@@ -131,7 +137,13 @@ test_that("Layer 2: 22-case Classic JASP MCP oracle parity across all 6 analyses
           expect_parity(ref_ci[2L], nr$ci_hi, tol = 1e-12, label = paste(lbl, "mw ci_hi vs R"))
         }
 
-        if (!is.null(cr$d)) expect_parity(cr$d, nr$es, tol = 1e-6, label = paste(lbl, "d"))
+        # Upstream jaspTTests PR #392 aligned Mann-Whitney rank-biserial sign with (2*U)/(n1*n2) - 1
+        # (flipping sign relative to the older pre-PR-#392 Classic MCP oracle snapshot).
+        is_mw <- identical(cr$test, "Mann-Whitney")
+        if (!is.null(cr$d)) {
+          exp_d <- if (is_mw) -as.numeric(cr$d) else cr$d
+          expect_parity(exp_d, nr$es, tol = 1e-6, label = paste(lbl, "d"))
+        }
         if (!is.null(cr$effectSizeSe)) {
           # Note: Classic jaspTTests ttestindependentsamples.R:349 has `ni <- ifelse(effSize == "glass", ns[2], ns)`
           # which truncates `ns` to length 1 (`ns[1]`) for Cohen/Hedges; jaspTTestsNg implements exact
@@ -148,8 +160,21 @@ test_that("Layer 2: 22-case Classic JASP MCP oracle parity across all 6 analyses
             expect_parity(cr$effectSizeSe, nr$se_es, tol = 1e-6, label = paste(lbl, "effectSizeSe"))
           }
         }
-        if (!is.null(cr$lowerCIeffectSize)) expect_parity(cr$lowerCIeffectSize, nr$es_ci_lo, tol = 1e-5, label = paste(lbl, "es_ci_lo"))
-        if (!is.null(cr$upperCIeffectSize)) expect_parity(cr$upperCIeffectSize, nr$es_ci_hi, tol = 1e-5, label = paste(lbl, "es_ci_hi"))
+        if (is_mw) {
+          if (identical(opts$alternative, "less")) {
+            if (!is.null(cr$lowerCIeffectSize)) expect_parity(-Inf, nr$es_ci_lo, tol = 1e-5, label = paste(lbl, "es_ci_lo"))
+            if (!is.null(cr$upperCIeffectSize)) expect_parity(-as.numeric(cr$upperCIeffectSize), nr$es_ci_hi, tol = 1e-5, label = paste(lbl, "es_ci_hi"))
+          } else if (identical(opts$alternative, "greater")) {
+            if (!is.null(cr$lowerCIeffectSize)) expect_parity(-as.numeric(cr$lowerCIeffectSize), nr$es_ci_lo, tol = 1e-5, label = paste(lbl, "es_ci_lo"))
+            if (!is.null(cr$upperCIeffectSize)) expect_parity(Inf, nr$es_ci_hi, tol = 1e-5, label = paste(lbl, "es_ci_hi"))
+          } else {
+            if (!is.null(cr$upperCIeffectSize)) expect_parity(-as.numeric(cr$upperCIeffectSize), nr$es_ci_lo, tol = 1e-5, label = paste(lbl, "es_ci_lo"))
+            if (!is.null(cr$lowerCIeffectSize)) expect_parity(-as.numeric(cr$lowerCIeffectSize), nr$es_ci_hi, tol = 1e-5, label = paste(lbl, "es_ci_hi"))
+          }
+        } else {
+          if (!is.null(cr$lowerCIeffectSize)) expect_parity(cr$lowerCIeffectSize, nr$es_ci_lo, tol = 1e-5, label = paste(lbl, "es_ci_lo"))
+          if (!is.null(cr$upperCIeffectSize)) expect_parity(cr$upperCIeffectSize, nr$es_ci_hi, tol = 1e-5, label = paste(lbl, "es_ci_hi"))
+        }
       }
     }
 

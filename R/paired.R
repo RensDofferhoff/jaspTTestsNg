@@ -89,29 +89,44 @@ TTestPairedOptions <- jaspNg::jasp_options(
     }
 
     if (isTRUE(wilcoxon)) {
-      wt <- suppressWarnings(stats::wilcox.test(
-        c1, c2, paired = TRUE, conf.level = mean_ci_level, conf.int = TRUE, alternative = alt_r
-      ))
-      w_stat <- as.numeric(wt$statistic)
-      nd <- as.numeric(sum(diffs != 0))
-      maxw <- (nd * (nd + 1)) / 2
-      d <- if (maxw > 0) (w_stat / maxw) * 2 - 1 else NA_real_
-      zstat <- if (nd > 0) {
-        (w_stat - (nd * (nd + 1)) / 4) / sqrt(((nd * (nd + 1)) * (2 * nd + 1)) / 24)
+      # R >= 4.6 uses Pratt zero-handling for n < 50 while still dropping zeros for n >= 50.
+      # Drop zero-difference pairs before calling stats::wilcox.test() so W+, p, z, the
+      # Hodges-Lehmann location estimate, its CI, and rank-biserial correlation
+      # (maxw = nd*(nd+1)/2) all use the exact same non-zero pairs on every R version
+      # (matching pre-4.6 R).
+      nz <- diffs != 0
+      nd <- as.numeric(sum(nz))
+      if (nd > 0) {
+        wt_nz <- suppressWarnings(stats::wilcox.test(
+          c1[nz], c2[nz], paired = TRUE, conf.level = mean_ci_level, conf.int = TRUE, alternative = alt_r
+        ))
+        w_stat <- as.numeric(wt_nz$statistic)
+        p_val  <- as.numeric(wt_nz$p.value)
+        hl_est <- if (!is.null(wt_nz$estimate)) as.numeric(wt_nz$estimate) else stats::median(diffs[nz])
+        ci_lo  <- if (identical(alt_r, "less")) -Inf else if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[1L]) else NA_real_
+        ci_hi  <- if (identical(alt_r, "greater")) Inf else if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[2L]) else NA_real_
+        maxw <- (nd * (nd + 1)) / 2
+        d <- (w_stat / maxw) * 2 - 1
+        zstat <- (w_stat - (nd * (nd + 1)) / 4) / sqrt(((nd * (nd + 1)) * (2 * nd + 1)) / 24)
+        w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
+        mr_se <- sqrt(w_se^2 * 4 / (maxw^2))
+        es_ci <- .rank_biserial_ci(d, mr_se, es_ci_level, alt_r)
       } else {
-        NA_real_
+        w_stat <- 0.0
+        p_val  <- 1.0
+        hl_est <- 0.0
+        ci_lo  <- if (identical(alt_r, "less")) -Inf else NA_real_
+        ci_hi  <- if (identical(alt_r, "greater")) Inf else NA_real_
+        d <- 0.0
+        zstat <- NA_real_
+        mr_se <- NA_real_
+        es_ci <- c(NA_real_, NA_real_)
       }
-      w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
-      mr_se <- if (maxw > 0) sqrt(w_se^2 * 4 / (maxw^2)) else NA_real_
-      es_ci <- .rank_biserial_ci(d, mr_se, es_ci_level, alt_r)
-
-      ci_lo <- if (identical(alt_r, "less")) -Inf else if (!is.null(wt$conf.int)) as.numeric(wt$conf.int[1L]) else NA_real_
-      ci_hi <- if (identical(alt_r, "greater")) Inf else if (!is.null(wt$conf.int)) as.numeric(wt$conf.int[2L]) else NA_real_
 
       rows[[length(rows) + 1L]] <- list(
         test = "Wilcoxon", stat = w_stat, zstat = as.numeric(zstat), df = NA_real_,
-        p = as.numeric(wt$p.value), mpr = .vovk_sellke_mpr(as.numeric(wt$p.value)),
-        diff = if (!is.null(wt$estimate)) as.numeric(wt$estimate) else stats::median(diffs),
+        p = p_val, mpr = .vovk_sellke_mpr(p_val),
+        diff = hl_est,
         se = NA_real_,
         ci_lo = ci_lo, ci_hi = ci_hi,
         es = as.numeric(d), se_es = as.numeric(tanh(mr_se)),

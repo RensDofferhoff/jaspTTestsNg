@@ -307,35 +307,41 @@
   list(under = under, upper = upper)
 }
 
-.gibbs_two_sample_wilcox <- function(x, y, n_iter = 10L, rscale = sqrt(0.5)) {
+.gibbs_two_sample_wilcox <- function(x, y, n_iter = 10L, rscale = sqrt(0.5), g = 1.0) {
   meanx <- mean(x); meany <- mean(y)
   n1 <- length(x); n2 <- length(y)
-  g <- 1.0; delta <- 0.0
+  ntot <- n1 + n2
+  diff_sum <- n2 * meany - n1 * meanx
+  delta <- 0.0
   for (i in seq_len(n_iter)) {
-    var_mu <- (4 * g) / (4 + g * (n1 + n2))
-    mean_mu <- (2 * g * (n2 * meany - n1 * meanx)) / (g * (n1 + n2) + 4)
+    var_mu <- (4 * g) / (4 + g * ntot)
+    mean_mu <- (2 * g * diff_sum) / (g * ntot + 4)
     mu <- stats::rnorm(1L, mean_mu, sqrt(var_mu))
     beta_g <- (mu^2 + rscale^2) / 2
     g <- 1 / stats::rgamma(1L, 1, beta_g)
     delta <- mu
   }
-  delta
+  var_post <- (4 * g) / (4 + g * ntot)
+  mean_post <- (2 * g * diff_sum) / (g * ntot + 4)
+  list(delta = delta, g = g, mean_cond_jasp = -mean_post, sd_cond = sqrt(var_post))
 }
 
-.gibbs_one_sample_wilcox <- function(diff_scores, n_iter = 10L, rscale = sqrt(0.5)) {
+.gibbs_one_sample_wilcox <- function(diff_scores, n_iter = 10L, rscale = sqrt(0.5), g = NULL) {
   ybar <- mean(diff_scores)
   n <- length(diff_scores)
-  g <- ybar^2 + 1
+  if (is.null(g)) g <- ybar^2 + 1
   delta <- ybar
   for (i in seq_len(n_iter)) {
-    var_mu <- 1 / (n + (1 / g))
-    mean_mu <- (n * ybar) / (n + (1 / g))
+    var_mu <- g / (1 + n * g)
+    mean_mu <- (n * g * ybar) / (1 + n * g)
     mu <- stats::rnorm(1L, mean_mu, sqrt(var_mu))
     scale_g <- (mu^2 + rscale^2) / 2
     g <- 1 / stats::rgamma(1L, 1, scale_g)
     delta <- mu
   }
-  delta
+  var_post <- g / (1 + n * g)
+  mean_post <- (n * g * ybar) / (1 + n * g)
+  list(delta = delta, g = g, mean_cond = mean_post, sd_cond = sqrt(var_post))
 }
 
 .gelman_rhat <- function(mat) {
@@ -357,26 +363,49 @@
     ntot <- n1 + n2
     all_ranks <- rank(c(g1, g2))
     n_chains <- 5L
-    mat <- matrix(0.0, nrow = as.integer(n_samples), ncol = n_chains)
+    n_samples <- as.integer(n_samples)
+    n_burnin <- max(100L, as.integer(n_samples %/% 4L))
+    mat <- matrix(0.0, nrow = n_samples, ncol = n_chains)
+    rb_log_d0 <- numeric(n_samples * n_chains)
+    rb_p_le0  <- numeric(n_samples * n_chains)
+    rb_p_gt0  <- numeric(n_samples * n_chains)
+    idx_out <- 0L
 
     for (ch in seq_len(n_chains)) {
       cur_vals <- sort(stats::rnorm(ntot))[all_ranks]
       old_delta <- 0.0
+      g_state <- 1.0
       delta_s <- numeric(n_samples)
-      for (j in seq_len(n_samples)) {
+      for (j in seq_len(n_samples + n_burnin)) {
         if ((j %% 100L) == 0L) jaspNg::jasp_check_cancelled()
         for (i in sample.int(ntot)) {
           b <- .upper_lower_trunc(all_ranks, cur_vals, all_ranks[i])
-          old_delta <- if (i <= n1) -0.5 * old_delta else 0.5 * old_delta
-          cur_vals[i] <- .trunc_norm_sample(b$under, b$upper, mu = old_delta, sd = 1)
+          # Local mu_i per van Doorn et al. (2020) — fixes Classic JASP bug
+          # (ttestbayesianindependentsamples.R:281-285) that overwrote oldDeltaProp in-place.
+          mu_i <- if (i <= n1) -0.5 * old_delta else 0.5 * old_delta
+          cur_vals[i] <- .trunc_norm_sample(b$under, b$upper, mu = mu_i, sd = 1)
         }
-        old_delta <- .gibbs_two_sample_wilcox(cur_vals[seq_len(n1)], cur_vals[(n1 + 1L):ntot], 10L, rscale)
-        delta_s[j] <- old_delta
+        step_res <- .gibbs_two_sample_wilcox(
+          cur_vals[seq_len(n1)], cur_vals[(n1 + 1L):ntot], 10L, rscale, g = g_state
+        )
+        old_delta <- step_res$delta
+        g_state <- step_res$g
+        if (j > n_burnin) {
+          k <- j - n_burnin
+          delta_s[k] <- old_delta
+          idx_out <- idx_out + 1L
+          rb_log_d0[idx_out] <- stats::dnorm(0.0, mean = step_res$mean_cond_jasp, sd = step_res$sd_cond, log = TRUE)
+          rb_p_le0[idx_out]  <- stats::pnorm(-step_res$mean_cond_jasp / step_res$sd_cond)
+          rb_p_gt0[idx_out]  <- stats::pnorm( step_res$mean_cond_jasp / step_res$sd_cond)
+        }
       }
       mat[, ch] <- -delta_s
     }
     w_stat <- as.numeric(suppressWarnings(stats::wilcox.test(g1, g2, paired = FALSE)$statistic))
-    list(delta_samples = as.vector(mat), rhat = .gelman_rhat(mat), w_stat = w_stat)
+    list(
+      delta_samples = as.vector(mat), rhat = .gelman_rhat(mat), w_stat = w_stat,
+      rb_log_d0 = rb_log_d0, rb_p_le0 = rb_p_le0, rb_p_gt0 = rb_p_gt0
+    )
   }
 
 .sign_rank_gibbs_step <- jaspNg::jasp_step(cache = "auto") %jasp%
@@ -385,50 +414,97 @@
     n <- length(diff_scores)
     diff_signs <- sign(diff_scores)
     abs_ranks <- rank(abs(diff_scores))
-    init_abs <- abs(sort(abs(stats::rnorm(n)))[abs_ranks])
-    sampled_abs <- init_abs
     n_chains <- 5L
-    mat <- matrix(0.0, nrow = as.integer(n_samples), ncol = n_chains)
-    old_delta <- 0.0
+    n_samples <- as.integer(n_samples)
+    n_burnin <- max(100L, as.integer(n_samples %/% 4L))
+    mat <- matrix(0.0, nrow = n_samples, ncol = n_chains)
+    rb_log_d0 <- numeric(n_samples * n_chains)
+    rb_p_le0  <- numeric(n_samples * n_chains)
+    rb_p_gt0  <- numeric(n_samples * n_chains)
+    idx_out <- 0L
 
     for (ch in seq_len(n_chains)) {
+      mags_init <- abs(sort(abs(stats::rnorm(n)))[abs_ranks])
+      z_vals <- ifelse(
+        diff_signs == 0,
+        mags_init * sample(c(-1, 1), n, replace = TRUE),
+        diff_signs * mags_init
+      )
+      old_delta <- 0.0
+      g_state <- 1.0
       delta_s <- numeric(n_samples)
-      for (j in seq_len(n_samples)) {
+      for (j in seq_len(n_samples + n_burnin)) {
         if ((j %% 100L) == 0L) jaspNg::jasp_check_cancelled()
         for (i in sample.int(n)) {
-          b <- .upper_lower_trunc(abs_ranks, sampled_abs, abs_ranks[i])
+          b <- .upper_lower_trunc(abs_ranks, abs(z_vals), abs_ranks[i])
           if (is.infinite(b$under)) b$under <- 0
-          sampled_abs[i] <- .trunc_norm_sample(b$under, b$upper, mu = abs(old_delta), sd = 1)
+          if (diff_signs[i] > 0) {
+            z_vals[i] <- .trunc_norm_sample(b$under, b$upper, mu = old_delta, sd = 1)
+          } else if (diff_signs[i] < 0) {
+            z_vals[i] <- .trunc_norm_sample(-b$upper, -b$under, mu = old_delta, sd = 1)
+          } else {
+            mag <- .trunc_norm_sample(b$under, b$upper, mu = abs(old_delta), sd = 1)
+            z_vals[i] <- mag * sample(c(-1, 1), 1L)
+          }
         }
-        ds <- sampled_abs * diff_signs
-        if (any(diff_signs == 0)) {
-          z_idx <- which(diff_signs == 0)
-          ds[z_idx] <- sampled_abs[z_idx] * sample(c(-1, 1), length(z_idx), replace = TRUE)
+        step_res <- .gibbs_one_sample_wilcox(z_vals, 10L, rscale, g = g_state)
+        old_delta <- step_res$delta
+        g_state <- step_res$g
+        if (j > n_burnin) {
+          k <- j - n_burnin
+          delta_s[k] <- old_delta
+          idx_out <- idx_out + 1L
+          rb_log_d0[idx_out] <- stats::dnorm(0.0, mean = step_res$mean_cond, sd = step_res$sd_cond, log = TRUE)
+          rb_p_le0[idx_out]  <- stats::pnorm(-step_res$mean_cond / step_res$sd_cond)
+          rb_p_gt0[idx_out]  <- stats::pnorm( step_res$mean_cond / step_res$sd_cond)
         }
-        sampled_abs <- abs(ds)
-        old_delta <- .gibbs_one_sample_wilcox(ds, 10L, rscale)
-        delta_s[j] <- old_delta
       }
       mat[, ch] <- delta_s
     }
-    w_stat <- as.numeric(suppressWarnings(stats::wilcox.test(diff_scores)$statistic))
-    list(delta_samples = as.vector(mat), rhat = .gelman_rhat(mat), w_stat = w_stat)
+    d_nz <- diff_scores[diff_scores != 0]
+    w_stat <- if (length(d_nz) > 0L) {
+      as.numeric(suppressWarnings(stats::wilcox.test(d_nz)$statistic))
+    } else {
+      0.0
+    }
+    list(
+      delta_samples = as.vector(mat), rhat = .gelman_rhat(mat), w_stat = w_stat,
+      rb_log_d0 = rb_log_d0, rb_p_le0 = rb_p_le0, rb_p_gt0 = rb_p_gt0
+    )
   }
 
-.wilcox_bf_from_samples <- function(delta_samples, rscale, alternative) {
+.wilcox_bf_from_samples <- function(delta_samples, rscale, alternative,
+                                    rb_log_d0 = NULL, rb_p_le0 = NULL, rb_p_gt0 = NULL) {
   one_sided <- .one_sided_code(alternative)
   post_fit <- logspline::logspline(delta_samples)
-  d_post0  <- logspline::dlogspline(0, post_fit)
-  d_prior0 <- stats::dcauchy(0, scale = rscale)
-  p_post_le0 <- logspline::plogspline(0, post_fit)
-  cor_post <- if (identical(one_sided, "right")) 1 - p_post_le0 else p_post_le0
-  cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
-  bf10 <- if (isFALSE(one_sided)) {
-    d_prior0 / d_post0
+  log_prior0 <- stats::dcauchy(0, scale = rscale, log = TRUE)
+  d_prior0 <- exp(log_prior0)
+
+  if (!is.null(rb_log_d0) && length(rb_log_d0) > 0L) {
+    m_max <- max(rb_log_d0)
+    log_d_post0 <- m_max + log(mean(exp(rb_log_d0 - m_max)))
+    d_post0 <- exp(log_d_post0)
+    if (isFALSE(one_sided)) {
+      log_bf10 <- log_prior0 - log_d_post0
+    } else {
+      cor_post <- if (identical(one_sided, "right")) max(1e-300, mean(rb_p_gt0)) else max(1e-300, mean(rb_p_le0))
+      cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
+      log_bf10 <- (log_prior0 - log(cor_prior)) - (log_d_post0 - log(cor_post))
+    }
+    bf10 <- exp(log_bf10)
   } else {
-    (d_prior0 / cor_prior) / (d_post0 / cor_post)
+    d_post0 <- logspline::dlogspline(0, post_fit)
+    p_post_le0 <- logspline::plogspline(0, post_fit)
+    cor_post <- if (identical(one_sided, "right")) 1 - p_post_le0 else p_post_le0
+    cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
+    bf10 <- if (isFALSE(one_sided)) {
+      d_prior0 / d_post0
+    } else {
+      (d_prior0 / cor_prior) / (d_post0 / cor_post)
+    }
+    log_bf10 <- if (is.finite(bf10) && bf10 > 0) log(bf10) else NA_real_
   }
-  list(bf10 = as.numeric(bf10), post_fit = post_fit, d_prior0 = d_prior0, d_post0 = d_post0)
+  list(bf10 = as.numeric(bf10), log_bf10 = as.numeric(log_bf10), post_fit = post_fit, d_prior0 = d_prior0, d_post0 = d_post0)
 }
 
 .wilcox_prior_posterior <- function(delta_samples, post_fit, rscale, alternative, ci_level = 0.95) {

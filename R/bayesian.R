@@ -176,13 +176,52 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
       )
     }
     if (length(seq_res$n) >= 2L) {
+      rob_curves <- NULL
+      if (isTRUE(opts$bf_sequential_plot_robustness) && identical(opts$effect_size_standardized, "default")) {
+        run_seq_w <- function(w) {
+          if (isTRUE(independent)) {
+            .bf_sequential_ind_step(
+              seq_y, seq_g, seq_lvls, opts$alternative,
+              effect_size_standardized = "default",
+              prior_width = w,
+              informative_type = opts$informative_standardized_effect_size,
+              cauchy_loc = opts$informative_cauchy_location,
+              cauchy_scale = opts$informative_cauchy_scale,
+              t_loc = opts$informative_t_location,
+              t_scale = opts$informative_t_scale,
+              t_df = opts$informative_t_df,
+              norm_mean = opts$informative_normal_mean,
+              norm_sd = opts$informative_normal_std
+            )
+          } else {
+            .bf_sequential_one_step(
+              seq_x, opts$alternative,
+              effect_size_standardized = "default",
+              prior_width = w,
+              informative_type = opts$informative_standardized_effect_size,
+              cauchy_loc = opts$informative_cauchy_location,
+              cauchy_scale = opts$informative_cauchy_scale,
+              t_loc = opts$informative_t_location,
+              t_scale = opts$informative_t_scale,
+              t_df = opts$informative_t_df,
+              norm_mean = opts$informative_normal_mean,
+              norm_sd = opts$informative_normal_std
+            )
+          }
+        }
+        rob_curves <- stats::setNames(
+          list(run_seq_w(1.0), run_seq_w(sqrt(2.0))),
+          c("Wide (r = 1)", "Ultrawide (r = \u221a2)")
+        )
+      }
       spec <- jaspGraphsNg::jg_bf_sequential(
-        n          = seq_res$n,
-        bf10       = seq_res$bf10,
-        log_bf10   = seq_res$log_bf10,
-        hypothesis = hyp,
-        bf_type    = bf_type,
-        show_pizza = TRUE
+        n                 = seq_res$n,
+        bf10              = seq_res$bf10,
+        log_bf10          = seq_res$log_bf10,
+        hypothesis        = hyp,
+        bf_type           = bf_type,
+        robustness_curves = rob_curves,
+        show_pizza        = TRUE
       )
       report$plot(sprintf("plots/sequential/%s", tag), sprintf("Sequential Analysis \u2014 %s", label), spec)
     }
@@ -257,12 +296,16 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
         g1 = sp$g1, g2 = sp$g2, n_samples = opts$wilcoxon_samples,
         rscale = opts$prior_width, set_seed = opts$set_seed, seed = opts$seed
       )
-      wbf <- .wilcox_bf_from_samples(mc$delta_samples, opts$prior_width, opts$alternative)
+      wbf <- .wilcox_bf_from_samples(
+        mc$delta_samples, opts$prior_width, opts$alternative,
+        rb_log_d0 = mc$rb_log_d0, rb_p_le0 = mc$rb_p_le0, rb_p_gt0 = mc$rb_p_gt0
+      )
       bf10 <- wbf$bf10
-      lbf10 <- if (is.finite(bf10) && bf10 > 0) log(bf10) else NA_real_
+      lbf10 <- wbf$log_bf10
+      bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
-        bf = .recode_bf(bf10, opts$bayes_factor_type),
+        bf = bf_val,
         w = mc$w_stat,
         rhat = mc$rhat
       )
@@ -461,12 +504,16 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
         diff_scores = po$diffs, n_samples = opts$wilcoxon_samples,
         rscale = opts$prior_width, set_seed = opts$set_seed, seed = opts$seed
       )
-      wbf <- .wilcox_bf_from_samples(mc$delta_samples, opts$prior_width, opts$alternative)
+      wbf <- .wilcox_bf_from_samples(
+        mc$delta_samples, opts$prior_width, opts$alternative,
+        rb_log_d0 = mc$rb_log_d0, rb_p_le0 = mc$rb_p_le0, rb_p_gt0 = mc$rb_p_gt0
+      )
       bf10 <- wbf$bf10
-      lbf10 <- if (is.finite(bf10) && bf10 > 0) log(bf10) else NA_real_
+      lbf10 <- wbf$log_bf10
+      bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
       main_rows[[length(main_rows) + 1L]] <- list(
         v1 = lbl1, v2 = lbl2,
-        bf = .recode_bf(bf10, opts$bayes_factor_type),
+        bf = bf_val,
         w = mc$w_stat, rhat = mc$rhat
       )
       per_pair[[idx]] <- list(
@@ -669,12 +716,16 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
         diff_scores = shifted, n_samples = opts$wilcoxon_samples,
         rscale = opts$prior_width, set_seed = opts$set_seed, seed = opts$seed
       )
-      wbf <- .wilcox_bf_from_samples(mc$delta_samples, opts$prior_width, opts$alternative)
+      wbf <- .wilcox_bf_from_samples(
+        mc$delta_samples, opts$prior_width, opts$alternative,
+        rb_log_d0 = mc$rb_log_d0, rb_p_le0 = mc$rb_p_le0, rb_p_gt0 = mc$rb_p_gt0
+      )
       bf10 <- wbf$bf10
-      lbf10 <- if (is.finite(bf10) && bf10 > 0) log(bf10) else NA_real_
+      lbf10 <- wbf$log_bf10
+      bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
-        bf = .recode_bf(bf10, opts$bayes_factor_type),
+        bf = bf_val,
         w = mc$w_stat, rhat = mc$rhat
       )
       per_dep[[dep]] <- list(

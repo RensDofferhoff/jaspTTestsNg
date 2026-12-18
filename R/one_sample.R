@@ -77,24 +77,44 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
     }
 
     if (isTRUE(wilcoxon)) {
-      wt <- suppressWarnings(stats::wilcox.test(
-        x, alternative = alt_r, mu = test_value, conf.level = mean_ci_level, conf.int = TRUE
-      ))
-      v_stat <- as.numeric(wt$statistic)
-      nd <- as.numeric(sum(x != test_value))
-      maxw <- (nd * (nd + 1)) / 2
-      d <- if (maxw > 0) (v_stat / maxw) * 2 - 1 else NA_real_
-      w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
-      mr_se <- if (maxw > 0) sqrt(w_se^2 * 4 / (maxw^2)) else NA_real_
-      es_ci <- .rank_biserial_ci(d, mr_se, es_ci_level, alt_r)
-      if (all(is.finite(es_ci)) && es_ci[1L] == es_ci[2L]) es_ci <- c(NA_real_, NA_real_)
+      # R >= 4.6 uses Pratt zero-handling for n < 50 while still dropping zeros for n >= 50.
+      # Drop zero differences before calling stats::wilcox.test() so W, p, the Hodges-Lehmann
+      # location estimate, its CI, and rank-biserial correlation (maxw = nd*(nd+1)/2) all use
+      # the exact same non-zero observations on every R version (matching pre-4.6 R).
+      nz <- (x - test_value) != 0
+      nd <- as.numeric(sum(nz))
+      if (nd > 0) {
+        wt_nz <- suppressWarnings(stats::wilcox.test(
+          x[nz], alternative = alt_r, mu = test_value, conf.level = mean_ci_level, conf.int = TRUE
+        ))
+        v_stat <- as.numeric(wt_nz$statistic)
+        p_val  <- as.numeric(wt_nz$p.value)
+        hl_est <- if (!is.null(wt_nz$estimate)) as.numeric(wt_nz$estimate) - test_value else stats::median(x[nz]) - test_value
+        hl_lo  <- if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[1L]) - test_value else NA_real_
+        hl_hi  <- if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[2L]) - test_value else NA_real_
+        maxw <- (nd * (nd + 1)) / 2
+        d <- (v_stat / maxw) * 2 - 1
+        w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
+        mr_se <- sqrt(w_se^2 * 4 / (maxw^2))
+        es_ci <- .rank_biserial_ci(d, mr_se, es_ci_level, alt_r)
+        if (all(is.finite(es_ci)) && es_ci[1L] == es_ci[2L]) es_ci <- c(NA_real_, NA_real_)
+      } else {
+        v_stat <- 0.0
+        p_val  <- 1.0
+        hl_est <- 0.0
+        hl_lo  <- NA_real_
+        hl_hi  <- NA_real_
+        d <- 0.0
+        mr_se <- NA_real_
+        es_ci <- c(NA_real_, NA_real_)
+      }
 
       rows[[length(rows) + 1L]] <- list(
         test = "Wilcoxon", stat = v_stat, df = NA_real_,
-        p = as.numeric(wt$p.value), mpr = .vovk_sellke_mpr(as.numeric(wt$p.value)),
-        diff = if (!is.null(wt$estimate)) as.numeric(wt$estimate) - test_value else stats::median(x) - test_value,
-        ci_lo = if (!is.null(wt$conf.int)) as.numeric(wt$conf.int[1L]) - test_value else NA_real_,
-        ci_hi = if (!is.null(wt$conf.int)) as.numeric(wt$conf.int[2L]) - test_value else NA_real_,
+        p = p_val, mpr = .vovk_sellke_mpr(p_val),
+        diff = hl_est,
+        ci_lo = hl_lo,
+        ci_hi = hl_hi,
         es = as.numeric(d), se_es = as.numeric(tanh(mr_se)),
         es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L]
       )

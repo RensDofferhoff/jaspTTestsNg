@@ -1,5 +1,5 @@
 {
-  "dataset": "debug.csv",
+  "dataset": "test_data/debug.csv",
   "rowCount": 6,
   "cases": {
     "ind_all_two_sided": {
