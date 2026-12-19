@@ -245,48 +245,98 @@
   nu   <- if (isTRUE(independent)) n1 + n2 - 2 else n1 - 1
   d_hat <- t_val / sqrt(neff)
   se_hat <- max(0.35, 1 / sqrt(neff) * sqrt(1 + d_hat^2 / 2))
-  lo_x <- min(-2.5, d_hat - 5 * se_hat)
-  hi_x <- max(2.5, d_hat + 5 * se_hat)
+  int_lo <- min(-6.0, d_hat - 8 * se_hat)
+  int_hi <- max(6.0, d_hat + 8 * se_hat)
   one_sided <- .one_sided_code(alternative)
-  if (identical(one_sided, "right")) lo_x <- 0.0
-  if (identical(one_sided, "left"))  hi_x <- 0.0
+  if (identical(one_sided, "right")) int_lo <- 0.0
+  if (identical(one_sided, "left"))  int_hi <- 0.0
 
-  x_grid <- sort(unique(c(0.0, seq(lo_x, hi_x, length.out = 260L))))
-  # Evaluate prior density on x_grid
-  prior_y <- .prior_density_vec(
-    x_grid, alternative, effect_size_standardized, prior_width,
+  # Step 1: Wide high-res integration grid for exact normalization & credible interval
+  near_lo <- max(int_lo, d_hat - 3 * se_hat)
+  near_hi <- min(int_hi, d_hat + 3 * se_hat)
+  int_grid <- sort(unique(c(
+    0.0,
+    seq(int_lo, int_hi, length.out = 400L),
+    if (near_hi > near_lo) seq(near_lo, near_hi, length.out = 160L) else numeric(0),
+    if (identical(one_sided, "right")) seq(0.0, min(int_hi, 0.5), length.out = 80L) else numeric(0),
+    if (identical(one_sided, "left"))  seq(max(int_lo, -0.5), 0.0, length.out = 80L) else numeric(0)
+  )))
+  int_grid <- int_grid[int_grid >= int_lo & int_grid <= int_hi]
+
+  prior_int <- .prior_density_vec(
+    int_grid, alternative, effect_size_standardized, prior_width,
     informative_type, cauchy_loc, cauchy_scale, t_loc, t_scale, t_df, norm_mean, norm_sd
   )
-  # Log-stabilized unnormalized posterior = log dt(t, nu, sqrt(neff)*delta) + log prior(delta)
-  log_lik <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * x_grid, log = TRUE))
-  log_unnorm <- ifelse(prior_y > 0 & is.finite(log_lik), log_lik + log(prior_y), -Inf)
-  m_log <- max(log_unnorm)
-  unnorm <- if (is.finite(m_log)) exp(log_unnorm - m_log) else rep(0, length(x_grid))
+  log_lik_int <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * int_grid, log = TRUE))
+  log_unnorm_int <- ifelse(prior_int > 0 & is.finite(log_lik_int), log_lik_int + log(prior_int), -Inf)
+  m_log <- max(log_unnorm_int)
+  unnorm_int <- if (is.finite(m_log)) exp(log_unnorm_int - m_log) else rep(0, length(int_grid))
 
-  # Trapezoidal normalization & CDF for exact median + credible interval
-  dx <- diff(x_grid)
-  trap <- 0.5 * (unnorm[-length(unnorm)] + unnorm[-1L]) * dx
+  dx <- diff(int_grid)
+  trap <- 0.5 * (unnorm_int[-length(unnorm_int)] + unnorm_int[-1L]) * dx
   area <- sum(trap)
-  post_y <- if (area > 0) unnorm / area else rep(0, length(x_grid))
   cdf <- c(0.0, cumsum(trap) / max(area, 1e-300))
 
   q_fn <- function(p) {
     idx <- which(cdf >= p)[1L]
-    if (is.na(idx)) return(x_grid[length(x_grid)])
-    if (idx <= 1L) return(x_grid[1L])
+    if (is.na(idx)) return(int_grid[length(int_grid)])
+    if (idx <= 1L) return(int_grid[1L])
     c0 <- cdf[idx - 1L]; c1 <- cdf[idx]
-    if (c1 <= c0) return(x_grid[idx])
-    x_grid[idx - 1L] + (p - c0) / (c1 - c0) * (x_grid[idx] - x_grid[idx - 1L])
+    if (c1 <= c0) return(int_grid[idx])
+    int_grid[idx - 1L] + (p - c0) / (c1 - c0) * (int_grid[idx] - int_grid[idx - 1L])
   }
   alpha <- (1 - ci_level) / 2
+  med   <- q_fn(0.5)
+  ci_lo <- q_fn(alpha)
+  ci_hi <- q_fn(1 - alpha)
+
+  # Step 2: Canonical display window shared with Python `jasp_ttests`
+  ci_span <- if (is.finite(ci_lo) && is.finite(ci_hi)) max(ci_hi - ci_lo, 0.1) else 0.5
+  if (identical(effect_size_standardized, "default")) {
+    pr_lo <- -2.5
+    pr_hi <- 2.5
+  } else {
+    p_loc <- if (identical(informative_type, "cauchy")) cauchy_loc
+             else if (identical(informative_type, "t")) t_loc
+             else norm_mean
+    p_sc  <- if (identical(informative_type, "cauchy")) cauchy_scale
+             else if (identical(informative_type, "t")) t_scale
+             else norm_sd
+    pr_lo <- min(-2.5, p_loc - 2.0 * p_sc)
+    pr_hi <- max(2.5, p_loc + 2.0 * p_sc)
+  }
+  lo_x <- if (is.finite(ci_lo)) min(pr_lo, ci_lo - 1.5 * ci_span) else pr_lo
+  hi_x <- if (is.finite(ci_hi)) max(pr_hi, ci_hi + 1.5 * ci_span) else pr_hi
+  if (identical(one_sided, "right")) lo_x <- 0.0
+  if (identical(one_sided, "left"))  hi_x <- 0.0
+
+  ci_seg <- if (is.finite(ci_lo) && is.finite(ci_hi) && min(hi_x, ci_hi) > max(lo_x, ci_lo)) {
+    seq(max(lo_x, ci_lo), min(hi_x, ci_hi), length.out = 60L)
+  } else {
+    numeric(0)
+  }
+  x_grid <- sort(unique(c(
+    if (lo_x <= 0.0 && hi_x >= 0.0) 0.0 else numeric(0),
+    seq(lo_x, hi_x, length.out = 260L),
+    ci_seg
+  )))
+  prior_y <- .prior_density_vec(
+    x_grid, alternative, effect_size_standardized, prior_width,
+    informative_type, cauchy_loc, cauchy_scale, t_loc, t_scale, t_df, norm_mean, norm_sd
+  )
+  log_lik <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * x_grid, log = TRUE))
+  log_unnorm <- ifelse(prior_y > 0 & is.finite(log_lik), log_lik + log(prior_y), -Inf)
+  unnorm <- if (is.finite(m_log)) exp(log_unnorm - m_log) else rep(0, length(x_grid))
+  post_y <- if (area > 0) unnorm / area else rep(0, length(x_grid))
+
   i0 <- which.min(abs(x_grid))
   list(
     x                 = x_grid,
     prior_density     = prior_y,
     posterior_density = post_y,
-    median            = q_fn(0.5),
-    ci_lo             = q_fn(alpha),
-    ci_hi             = q_fn(1 - alpha),
+    median            = med,
+    ci_lo             = ci_lo,
+    ci_hi             = ci_hi,
     prior_at_zero     = prior_y[i0],
     posterior_at_zero = post_y[i0]
   )
@@ -546,8 +596,8 @@
 .bf_robustness_step <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(t_val, n1, n2, independent, alternative, user_rscale) {
     r_grid <- sort(unique(c(
-      0.005, seq(0.02, 1.5, length.out = 45L),
-      as.numeric(user_rscale), 1.0, sqrt(2.0)
+      0.0005, seq(0.005, max(1.5, as.numeric(user_rscale)), length.out = 55L),
+      as.numeric(user_rscale), sqrt(0.5), 1.0, sqrt(2.0)
     )))
     r_grid <- r_grid[r_grid > 0]
     one_sided <- .one_sided_code(alternative)

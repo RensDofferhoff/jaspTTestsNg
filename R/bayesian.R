@@ -607,8 +607,9 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       spec <- jaspGraphsNg::jg_descriptives_interval(
         groups = groups, estimates = means,
         ci_lower = means - mhw, ci_upper = means + mhw,
-        group_label = "", value_label = "Mean",
-        interval_label = sprintf("%d%% CrI", as.integer(round(desc_ci_lvl * 100)))
+        group_label = "Measure", value_label = "Mean",
+        interval_label = sprintf("%d%% CrI", as.integer(round(desc_ci_lvl * 100))),
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/desc/%s", tag), sprintf("Descriptives Plot \u2014 %s", e$pair_lbl), spec)
     }
@@ -621,9 +622,10 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       }
       spec <- jaspGraphsNg::jg_bar_plot(
         groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
-        group_label = "", value_label = "Mean",
+        group_label = "Measure", value_label = "Mean",
         interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CrI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero)
+        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/bar/%s", tag), sprintf("Bar Plot \u2014 %s", e$pair_lbl), spec)
     }
@@ -811,7 +813,9 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
         groups = e$label, estimates = d$mean, ci_lower = d$ci_lo, ci_upper = d$ci_hi,
         group_label = "", value_label = e$label,
         interval_label = sprintf("%d%% CrI", as.integer(round(desc_ci_lvl * 100))),
-        connect_groups = FALSE
+        connect_groups = FALSE,
+        reference_value = opts$test_value,
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/desc/%s", dep), sprintf("Descriptives Plot \u2014 %s", e$label), spec)
     }
@@ -826,7 +830,9 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
         groups = e$label, estimates = d$mean, ci_lower = lo, ci_upper = hi,
         group_label = "", value_label = e$label,
         interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CrI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero)
+        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
+        reference_value = opts$test_value,
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/bar/%s", dep), sprintf("Bar Plot \u2014 %s", e$label), spec)
     }

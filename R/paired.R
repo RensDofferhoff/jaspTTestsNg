@@ -154,9 +154,11 @@ TTestPairedOptions <- jaspNg::jasp_options(
   jaspGraphsNg::jg_qq_plot(
     residuals  = po$diffs - mean(po$diffs),
     row_ids    = po$row_ids,
-    y_label    = sprintf("Standardized Residuals (%s)", pair_label),
+    y_label    = "Standardized Residuals",
     ci_level   = ci_level,
-    selectable = TRUE
+    selectable = TRUE,
+    width      = 440L,
+    height     = 320L
   )
 }
 
@@ -172,7 +174,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
     groups      = c(rep(lbl1, n), rep(lbl2, n)),
     values      = c(po$c1, po$c2),
     row_ids     = c(po$row_ids, po$row_ids),
-    group_label = "Condition",
+    group_label = "Measure",
     value_label = "Value",
     horizontal  = FALSE,
     selectable  = TRUE
@@ -400,8 +402,9 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
         groups = groups, estimates = means,
         ci_lower = c(entry$stats$d1$morey_lo, entry$stats$d2$morey_lo),
         ci_upper = c(entry$stats$d1$morey_hi, entry$stats$d2$morey_hi),
-        group_label = "", value_label = "Mean",
-        interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100)))
+        group_label = "Measure", value_label = "Mean",
+        interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100))),
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/desc/%s", tag), sprintf("Descriptives Plot \u2014 %s", entry$pair_lbl), spec)
     }
@@ -416,9 +419,10 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
       }
       spec <- jaspGraphsNg::jg_bar_plot(
         groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
-        group_label = "", value_label = "Mean",
+        group_label = "Measure", value_label = "Mean",
         interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero)
+        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/bar/%s", tag), sprintf("Bar Plot \u2014 %s", entry$pair_lbl), spec)
     }

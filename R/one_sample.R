@@ -150,9 +150,11 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
   jaspGraphsNg::jg_qq_plot(
     residuals  = vo$x - mean(vo$x),
     row_ids    = vo$row_ids,
-    y_label    = sprintf("Standardized Residuals (%s)", dep_label),
+    y_label    = "Standardized Residuals",
     ci_level   = ci_level,
-    selectable = TRUE
+    selectable = TRUE,
+    width      = 440L,
+    height     = 320L
   )
 }
 
@@ -351,7 +353,9 @@ TTestOneSample <- jaspNg::jasp_analysis(
         groups = dep_lbl, estimates = d$mean, ci_lower = d$ci_lo, ci_upper = d$ci_hi,
         group_label = "", value_label = dep_lbl,
         interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100))),
-        connect_groups = FALSE
+        connect_groups = FALSE,
+        reference_value = opts$test_value,
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/desc/%s", dep), sprintf("Descriptives Plot \u2014 %s", dep_lbl), spec)
     }
@@ -366,7 +370,9 @@ TTestOneSample <- jaspNg::jasp_analysis(
         groups = dep_lbl, estimates = d$mean, ci_lower = lo, ci_upper = hi,
         group_label = "", value_label = dep_lbl,
         interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero)
+        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
+        reference_value = opts$test_value,
+        width = 420L, height = 300L
       )
       report$plot(sprintf("plots/bar/%s", dep), sprintf("Bar Plot \u2014 %s", dep_lbl), spec)
     }

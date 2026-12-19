@@ -230,9 +230,11 @@ TTestIndependentOptions <- jaspNg::jasp_options(
   jaspGraphsNg::jg_qq_plot(
     residuals  = split_obj$residuals,
     row_ids    = split_obj$row_ids,
-    y_label    = sprintf("Standardized Residuals (%s)", dep_label),
+    y_label    = "Standardized Residuals",
     ci_level   = ci_level,
-    selectable = TRUE
+    selectable = TRUE,
+    width      = 440L,
+    height     = 320L
   )
 }
 
