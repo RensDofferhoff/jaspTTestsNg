@@ -77,23 +77,25 @@ TTestIndependentOptions <- jaspNg::jasp_options(
 
 .compute_ttest_stats <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(split_obj, student, welch, mann_whitney_u, alternative,
-           effect_size_type, mean_ci_level, es_ci_level,
-           desc_ci_level, bar_ci_level, eq_var_type) {
+           effect_size_type, mean_ci_level, es_ci_level) {
     g1 <- split_obj$g1
     g2 <- split_obj$g2
     n1 <- as.numeric(length(g1))
     n2 <- as.numeric(length(g2))
-    ns <- c(n1, n2)
     m1 <- mean(g1); m2 <- mean(g2)
     s1 <- stats::sd(g1); s2 <- stats::sd(g2)
     v1 <- s1 * s1; v2 <- s2 * s2
     alt_r <- .r_alt(alternative)
+    m_ci_eff <- if (is.null(mean_ci_level)) 0.95 else mean_ci_level
 
     sp <- sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2))
     a_df <- n1 + n2 - 2
     j_hedges <- exp(lgamma(a_df / 2) - (log(sqrt(a_df / 2)) + lgamma((a_df - 1) / 2)))
 
     calc_es <- function(df_test, is_welch = FALSE) {
+      if (is.null(effect_size_type)) {
+        return(list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_))
+      }
       diff_m <- m1 - m2
       s_den <- if (is_welch) sqrt(0.5 * (v1 + v2)) else sp
       if (identical(effect_size_type, "glass")) {
@@ -119,7 +121,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
         NA_real_
       }
       es_ci <- c(NA_real_, NA_real_)
-      if (is.finite(d) && is.finite(df_es) && df_es > 0) {
+      if (!is.null(es_ci_level) && is.finite(d) && is.finite(df_es) && df_es > 0) {
         alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
         lims <- .conf_limits_nct(
           ncp = d * sqrt((n1 * n2) / (n1 + n2)),
@@ -137,69 +139,54 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     rows <- list()
 
     if (isTRUE(student)) {
-      tt <- stats::t.test(g1, g2, var.equal = TRUE, alternative = alt_r, conf.level = mean_ci_level)
+      tt <- stats::t.test(g1, g2, var.equal = TRUE, alternative = alt_r, conf.level = m_ci_eff)
       df_s <- as.numeric(tt$parameter)
       es <- calc_es(df_s, is_welch = FALSE)
       rows[[length(rows) + 1L]] <- list(
         test = "Student", stat = as.numeric(tt$statistic), df = df_s,
         p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
         diff = m1 - m2, se = as.numeric(tt$stderr),
-        ci_lo = as.numeric(tt$conf.int[1L]), ci_hi = as.numeric(tt$conf.int[2L]),
+        ci_lo = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[1L]) else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[2L]) else NA_real_,
         es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
       )
     }
 
     if (isTRUE(welch)) {
-      tt <- stats::t.test(g1, g2, var.equal = FALSE, alternative = alt_r, conf.level = mean_ci_level)
+      tt <- stats::t.test(g1, g2, var.equal = FALSE, alternative = alt_r, conf.level = m_ci_eff)
       df_w <- as.numeric(tt$parameter)
       es <- calc_es(df_w, is_welch = TRUE)
       rows[[length(rows) + 1L]] <- list(
         test = "Welch", stat = as.numeric(tt$statistic), df = df_w,
         p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
         diff = m1 - m2, se = as.numeric(tt$stderr),
-        ci_lo = as.numeric(tt$conf.int[1L]), ci_hi = as.numeric(tt$conf.int[2L]),
+        ci_lo = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[1L]) else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[2L]) else NA_real_,
         es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
       )
     }
 
     if (isTRUE(mann_whitney_u)) {
-      wt <- suppressWarnings(stats::wilcox.test(g1, g2, alternative = alt_r, conf.int = TRUE, conf.level = mean_ci_level))
+      wt <- suppressWarnings(stats::wilcox.test(g1, g2, alternative = alt_r, conf.int = TRUE, conf.level = m_ci_eff))
       u_stat <- as.numeric(wt$statistic)
       # Kerby (2014) rank-biserial sign matching Classic jaspTTests (PR #392): (2*U)/(n1*n2) - 1
       r_rb <- (2.0 * u_stat) / (n1 * n2) - 1.0
       w_se <- sqrt((n1 * n2 * (n1 + n2 + 1)) / 12)
       rank_bis_se <- sqrt(4 * (1 / (n1 * n2)^2) * w_se^2)
-      es_ci <- .rank_biserial_ci(r_rb, rank_bis_se, es_ci_level, alt_r)
+      es_ci <- if (!is.null(es_ci_level)) .rank_biserial_ci(r_rb, rank_bis_se, es_ci_level, alt_r) else c(NA_real_, NA_real_)
       rows[[length(rows) + 1L]] <- list(
         test = "Mann-Whitney", stat = u_stat, df = NA_real_,
         p = as.numeric(wt$p.value), mpr = .vovk_sellke_mpr(as.numeric(wt$p.value)),
         diff = if (!is.null(wt$estimate)) as.numeric(wt$estimate) else (stats::median(g1) - stats::median(g2)),
         se = NA_real_,
-        ci_lo = if (!is.null(wt$conf.int)) as.numeric(wt$conf.int[1L]) else NA_real_,
-        ci_hi = if (!is.null(wt$conf.int)) as.numeric(wt$conf.int[2L]) else NA_real_,
+        ci_lo = if (!is.null(mean_ci_level) && !is.null(wt$conf.int)) as.numeric(wt$conf.int[1L]) else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level) && !is.null(wt$conf.int)) as.numeric(wt$conf.int[2L]) else NA_real_,
         es = as.numeric(r_rb), se_es = as.numeric(tanh(rank_bis_se)),
         es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L]
       )
     }
 
-    all_ranks <- rank(c(g1, g2))
-    r1 <- all_ranks[seq_len(as.integer(n1))]
-    r2 <- all_ranks[as.integer(n1) + seq_len(as.integer(n2))]
-    desc <- lapply(seq_len(2L), function(i) {
-      gv <- if (i == 1L) g1 else g2
-      rk <- if (i == 1L) r1 else r2
-      d <- .vec_descriptives(gv, ci_level = desc_ci_level, bar_ci_level = bar_ci_level)
-      d$group <- split_obj$levels[i]
-      d$mean_rank <- mean(rk)
-      d$sum_rank  <- sum(rk)
-      d
-    })
-
-    # Classic jaspTTests runs Shapiro-Wilk on group-centered residuals (1 row per variable)
-    shapiro <- .shapiro_safe(split_obj$residuals)
-    eq_var <- .levene_bf_test(g1, g2, type = eq_var_type)
-
-    list(rows = rows, desc = desc, shapiro = shapiro, eq_var = eq_var)
+    list(rows = rows)
   }
 
 .build_raincloud_step <- jaspNg::jasp_step(
@@ -225,7 +212,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
   max_rows = 50000L,
   limit_id = "plots/qq",
   title = "Q-Q Plot"
-) %jasp% function(view, keep_row_ids, dep_label, ci_level) {
+) %jasp% function(view, keep_row_ids, ci_level) {
   split_obj <- .extract_two_groups(view, keep_row_ids = keep_row_ids)
   jaspGraphsNg::jg_qq_plot(
     residuals  = split_obj$residuals,
@@ -333,6 +320,11 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
 
   pb <- jaspNg::jasp_progress("Computing Independent Samples T-Test", total = length(opts$dependent))
 
+  es_type_arg <- if (isTRUE(opts$effect_size)) opts$effect_size_type else NULL
+  mean_ci_arg <- if (isTRUE(opts$mean_difference) && isTRUE(opts$mean_difference_ci)) mean_ci_lvl else NULL
+  es_ci_arg   <- if (isTRUE(opts$effect_size) && isTRUE(opts$effect_size_ci)) es_ci_lvl else NULL
+  need_desc   <- isTRUE(opts$descriptives) || isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)
+
   for (dep in opts$dependent) {
     jaspNg::jasp_check_cancelled()
     dep_lbl <- data$display_name(dep)
@@ -344,14 +336,29 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
       welch            = opts$welch,
       mann_whitney_u   = opts$mann_whitney_u,
       alternative      = opts$alternative,
-      effect_size_type = opts$effect_size_type,
-      mean_ci_level    = mean_ci_lvl,
-      es_ci_level      = es_ci_lvl,
-      desc_ci_level    = desc_ci_lvl,
-      bar_ci_level     = bar_ci_lvl,
-      eq_var_type      = opts$equality_of_variances_test_type
+      effect_size_type = es_type_arg,
+      mean_ci_level    = mean_ci_arg,
+      es_ci_level      = es_ci_arg
     )
-    per_dep[[dep]] <- list(view = view, split = split_obj, stats = stats_res, label = dep_lbl)
+    desc_list <- NULL
+    if (need_desc) {
+      n1_i <- length(split_obj$g1); n2_i <- length(split_obj$g2)
+      all_ranks <- if (isTRUE(opts$descriptives) && isTRUE(opts$mann_whitney_u)) {
+        rank(c(split_obj$g1, split_obj$g2))
+      } else NULL
+      desc_list <- lapply(seq_len(2L), function(i) {
+        gv <- if (i == 1L) split_obj$g1 else split_obj$g2
+        d <- .vec_descriptives(gv, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+        d$group <- split_obj$levels[i]
+        if (!is.null(all_ranks)) {
+          rk <- if (i == 1L) all_ranks[seq_len(n1_i)] else all_ranks[n1_i + seq_len(n2_i)]
+          d$mean_rank <- mean(rk)
+          d$sum_rank  <- sum(rk)
+        }
+        d
+      })
+    }
+    per_dep[[dep]] <- list(view = view, split = split_obj, stats = stats_res, desc = desc_list, label = dep_lbl)
 
     for (r in stats_res$rows) {
       row <- list(var = dep_lbl, test = r$test, stat = r$stat, df = r$df, p = r$p)
@@ -368,7 +375,7 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$descriptives)) {
-      for (d in stats_res$desc) {
+      for (d in desc_list) {
         drow <- list(
           var = dep_lbl, group = d$group, n = d$n,
           mean = d$mean, sd = d$sd, se = d$se, cv = d$cv
@@ -381,11 +388,12 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
       }
     }
     if (isTRUE(opts$normality_test)) {
-      sw <- stats_res$shapiro
+      # Classic jaspTTests runs Shapiro-Wilk on group-centered residuals (1 row per variable)
+      sw <- .shapiro_safe(split_obj$residuals)
       norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = sw$w, p = sw$p)
     }
     if (isTRUE(opts$equality_of_variances_test)) {
-      lv <- stats_res$eq_var
+      lv <- .levene_bf_test(split_obj$g1, split_obj$g2, type = opts$equality_of_variances_test_type)
       var_rows[[length(var_rows) + 1L]] <- list(var = dep_lbl, f = lv$f, df1 = lv$df1, df2 = lv$df2, p = lv$p)
     }
 
@@ -448,9 +456,9 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
   for (dep in opts$dependent) {
     entry <- per_dep[[dep]]
     dep_lbl <- entry$label
-    desc <- entry$stats$desc
-    groups <- vapply(desc, `[[`, character(1L), "group")
-    means  <- vapply(desc, `[[`, numeric(1L), "mean")
+    desc <- entry$desc
+    groups <- if (!is.null(desc)) vapply(desc, `[[`, character(1L), "group") else NULL
+    means  <- if (!is.null(desc)) vapply(desc, `[[`, numeric(1L), "mean") else NULL
 
     if (isTRUE(opts$descriptives_plot)) {
       ci_lo <- vapply(desc, `[[`, numeric(1L), "ci_lo")
@@ -482,7 +490,7 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
 
     if (isTRUE(opts$qq_plot)) {
       report$optional(sprintf("plots/qq/%s", dep), function() {
-        spec <- .build_qq_step(entry$view, keep_row_ids = keep_rids, dep_label = dep_lbl, ci_level = qq_ci_lvl)
+        spec <- .build_qq_step(entry$view, keep_row_ids = keep_rids, ci_level = qq_ci_lvl)
         report$plot(sprintf("plots/qq/%s", dep), sprintf("Q-Q Plot \u2014 %s", dep_lbl), spec)
       }, title = sprintf("Q-Q Plot \u2014 %s", dep_lbl))
     }

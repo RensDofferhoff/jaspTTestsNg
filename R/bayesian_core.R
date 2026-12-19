@@ -406,9 +406,46 @@
   as.numeric(sqrt(full_var / within_var))
 }
 
-.rank_sum_gibbs_step <- jaspNg::jasp_step(cache = "auto") %jasp%
-  function(g1, g2, n_samples = 1000L, rscale = sqrt(0.5), set_seed = FALSE, seed = 1L) {
-    if (isTRUE(set_seed)) set.seed(as.integer(seed))
+.norm_seed_tt <- function(set_seed, seed) {
+  if (!isTRUE(set_seed)) return(NULL)
+  s <- suppressWarnings(as.integer(seed)[1L])
+  if (is.finite(s)) s else NULL
+}
+
+.normalize_prior_args <- function(opts, effect_size_standardized = opts$effect_size_standardized,
+                                  prior_width = opts$prior_width) {
+  if (identical(effect_size_standardized, "default")) {
+    list(
+      effect_size_standardized = "default",
+      prior_width              = prior_width,
+      informative_type         = NULL,
+      cauchy_loc               = NULL,
+      cauchy_scale             = NULL,
+      t_loc                    = NULL,
+      t_scale                  = NULL,
+      t_df                     = NULL,
+      norm_mean                = NULL,
+      norm_sd                  = NULL
+    )
+  } else {
+    itype <- opts$informative_standardized_effect_size
+    list(
+      effect_size_standardized = effect_size_standardized,
+      prior_width              = NULL,
+      informative_type         = itype,
+      cauchy_loc               = if (identical(itype, "cauchy")) opts$informative_cauchy_location else NULL,
+      cauchy_scale             = if (identical(itype, "cauchy")) opts$informative_cauchy_scale else NULL,
+      t_loc                    = if (identical(itype, "t")) opts$informative_t_location else NULL,
+      t_scale                  = if (identical(itype, "t")) opts$informative_t_scale else NULL,
+      t_df                     = if (identical(itype, "t")) opts$informative_t_df else NULL,
+      norm_mean                = if (identical(itype, "normal")) opts$informative_normal_mean else NULL,
+      norm_sd                  = if (identical(itype, "normal")) opts$informative_normal_std else NULL
+    )
+  }
+}
+
+.rank_sum_gibbs_impl <- function(g1, g2, n_samples = 1000L, rscale = sqrt(0.5), seed = NULL) {
+  run_call <- function() {
     n1 <- length(g1); n2 <- length(g2)
     ntot <- n1 + n2
     all_ranks <- rank(c(g1, g2))
@@ -457,10 +494,29 @@
       rb_log_d0 = rb_log_d0, rb_p_le0 = rb_p_le0, rb_p_gt0 = rb_p_gt0
     )
   }
+  if (!is.null(seed)) {
+    jaspNg::jasp_with_seed(seed, run_call())
+  } else {
+    run_call()
+  }
+}
 
-.sign_rank_gibbs_step <- jaspNg::jasp_step(cache = "auto") %jasp%
-  function(diff_scores, n_samples = 1000L, rscale = sqrt(0.5), set_seed = FALSE, seed = 1L) {
-    if (isTRUE(set_seed)) set.seed(as.integer(seed))
+.rank_sum_gibbs_step <- jaspNg::jasp_step(cache = "always") %jasp%
+  function(g1, g2, n_samples = 1000L, rscale = sqrt(0.5), seed = NULL) {
+    .rank_sum_gibbs_impl(g1, g2, n_samples = n_samples, rscale = rscale, seed = seed)
+  }
+
+.rank_sum_gibbs <- function(g1, g2, n_samples = 1000L, rscale = sqrt(0.5), set_seed = FALSE, seed = 1L) {
+  seed_val <- .norm_seed_tt(set_seed, seed)
+  if (!is.null(seed_val)) {
+    .rank_sum_gibbs_step(g1, g2, n_samples = n_samples, rscale = rscale, seed = seed_val)
+  } else {
+    .rank_sum_gibbs_impl(g1, g2, n_samples = n_samples, rscale = rscale, seed = NULL)
+  }
+}
+
+.sign_rank_gibbs_impl <- function(diff_scores, n_samples = 1000L, rscale = sqrt(0.5), seed = NULL) {
+  run_call <- function() {
     n <- length(diff_scores)
     diff_signs <- sign(diff_scores)
     abs_ranks <- rank(abs(diff_scores))
@@ -522,82 +578,123 @@
       rb_log_d0 = rb_log_d0, rb_p_le0 = rb_p_le0, rb_p_gt0 = rb_p_gt0
     )
   }
-
-.wilcox_bf_from_samples <- function(delta_samples, rscale, alternative,
-                                    rb_log_d0 = NULL, rb_p_le0 = NULL, rb_p_gt0 = NULL) {
-  one_sided <- .one_sided_code(alternative)
-  post_fit <- logspline::logspline(delta_samples)
-  log_prior0 <- stats::dcauchy(0, scale = rscale, log = TRUE)
-  d_prior0 <- exp(log_prior0)
-
-  if (!is.null(rb_log_d0) && length(rb_log_d0) > 0L) {
-    m_max <- max(rb_log_d0)
-    log_d_post0 <- m_max + log(mean(exp(rb_log_d0 - m_max)))
-    d_post0 <- exp(log_d_post0)
-    if (isFALSE(one_sided)) {
-      log_bf10 <- log_prior0 - log_d_post0
-    } else {
-      cor_post <- if (identical(one_sided, "right")) max(1e-300, mean(rb_p_gt0)) else max(1e-300, mean(rb_p_le0))
-      cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
-      log_bf10 <- (log_prior0 - log(cor_prior)) - (log_d_post0 - log(cor_post))
-    }
-    bf10 <- exp(log_bf10)
+  if (!is.null(seed)) {
+    jaspNg::jasp_with_seed(seed, run_call())
   } else {
-    d_post0 <- logspline::dlogspline(0, post_fit)
-    p_post_le0 <- logspline::plogspline(0, post_fit)
-    cor_post <- if (identical(one_sided, "right")) 1 - p_post_le0 else p_post_le0
-    cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
-    bf10 <- if (isFALSE(one_sided)) {
-      d_prior0 / d_post0
-    } else {
-      (d_prior0 / cor_prior) / (d_post0 / cor_post)
-    }
-    log_bf10 <- if (is.finite(bf10) && bf10 > 0) log(bf10) else NA_real_
+    run_call()
   }
-  list(bf10 = as.numeric(bf10), log_bf10 = as.numeric(log_bf10), post_fit = post_fit, d_prior0 = d_prior0, d_post0 = d_post0)
 }
 
-.wilcox_prior_posterior <- function(delta_samples, post_fit, rscale, alternative, ci_level = 0.95) {
-  one_sided <- .one_sided_code(alternative)
-  s_lo <- stats::quantile(delta_samples, 0.005, names = FALSE)
-  s_hi <- stats::quantile(delta_samples, 0.995, names = FALSE)
-  lo_x <- min(-2.0, s_lo - 0.5)
-  hi_x <- max(2.0, s_hi + 0.5)
-  if (identical(one_sided, "right")) lo_x <- 0.0
-  if (identical(one_sided, "left"))  hi_x <- 0.0
-
-  x_grid <- sort(unique(c(0.0, seq(lo_x, hi_x, length.out = 220L))))
-  prior_y <- stats::dcauchy(x_grid, scale = rscale)
-  post_y  <- logspline::dlogspline(x_grid, post_fit)
-  p_le0   <- logspline::plogspline(0, post_fit)
-  if (identical(one_sided, "right")) {
-    prior_y <- ifelse(x_grid < 0, 0, 2 * prior_y)
-    post_y  <- ifelse(x_grid < 0, 0, post_y / max(1e-12, 1 - p_le0))
-  } else if (identical(one_sided, "left")) {
-    prior_y <- ifelse(x_grid > 0, 0, 2 * prior_y)
-    post_y  <- ifelse(x_grid > 0, 0, post_y / max(1e-12, p_le0))
+.sign_rank_gibbs_step <- jaspNg::jasp_step(cache = "always") %jasp%
+  function(diff_scores, n_samples = 1000L, rscale = sqrt(0.5), seed = NULL) {
+    .sign_rank_gibbs_impl(diff_scores, n_samples = n_samples, rscale = rscale, seed = seed)
   }
+
+.sign_rank_gibbs <- function(diff_scores, n_samples = 1000L, rscale = sqrt(0.5), set_seed = FALSE, seed = 1L) {
+  seed_val <- .norm_seed_tt(set_seed, seed)
+  if (!is.null(seed_val)) {
+    .sign_rank_gibbs_step(diff_scores, n_samples = n_samples, rscale = rscale, seed = seed_val)
+  } else {
+    .sign_rank_gibbs_impl(diff_scores, n_samples = n_samples, rscale = rscale, seed = NULL)
+  }
+}
+
+.wilcox_bf_step <- jaspNg::jasp_step(cache = "auto") %jasp%
+  function(mc, rscale, alternative) {
+    delta_samples <- mc$delta_samples
+    rb_log_d0 <- mc$rb_log_d0
+    rb_p_le0  <- mc$rb_p_le0
+    rb_p_gt0  <- mc$rb_p_gt0
+    one_sided <- .one_sided_code(alternative)
+    post_fit <- logspline::logspline(delta_samples)
+    log_prior0 <- stats::dcauchy(0, scale = rscale, log = TRUE)
+    d_prior0 <- exp(log_prior0)
+
+    if (!is.null(rb_log_d0) && length(rb_log_d0) > 0L) {
+      m_max <- max(rb_log_d0)
+      log_d_post0 <- m_max + log(mean(exp(rb_log_d0 - m_max)))
+      d_post0 <- exp(log_d_post0)
+      if (isFALSE(one_sided)) {
+        log_bf10 <- log_prior0 - log_d_post0
+      } else {
+        cor_post <- if (identical(one_sided, "right")) max(1e-300, mean(rb_p_gt0)) else max(1e-300, mean(rb_p_le0))
+        cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
+        log_bf10 <- (log_prior0 - log(cor_prior)) - (log_d_post0 - log(cor_post))
+      }
+      bf10 <- exp(log_bf10)
+    } else {
+      d_post0 <- logspline::dlogspline(0, post_fit)
+      p_post_le0 <- logspline::plogspline(0, post_fit)
+      cor_post <- if (identical(one_sided, "right")) 1 - p_post_le0 else p_post_le0
+      cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
+      bf10 <- if (isFALSE(one_sided)) {
+        d_prior0 / d_post0
+      } else {
+        (d_prior0 / cor_prior) / (d_post0 / cor_post)
+      }
+      log_bf10 <- if (is.finite(bf10) && bf10 > 0) log(bf10) else NA_real_
+    }
+
+    s_lo <- stats::quantile(delta_samples, 0.005, names = FALSE)
+    s_hi <- stats::quantile(delta_samples, 0.995, names = FALSE)
+    lo_x <- min(-2.0, s_lo - 0.5)
+    hi_x <- max(2.0, s_hi + 0.5)
+    if (identical(one_sided, "right")) lo_x <- 0.0
+    if (identical(one_sided, "left"))  hi_x <- 0.0
+
+    x_grid <- sort(unique(c(0.0, seq(lo_x, hi_x, length.out = 220L))))
+    prior_y <- stats::dcauchy(x_grid, scale = rscale)
+    post_y  <- logspline::dlogspline(x_grid, post_fit)
+    p_le0   <- logspline::plogspline(0, post_fit)
+    if (identical(one_sided, "right")) {
+      prior_y <- ifelse(x_grid < 0, 0, 2 * prior_y)
+      post_y  <- ifelse(x_grid < 0, 0, post_y / max(1e-12, 1 - p_le0))
+    } else if (identical(one_sided, "left")) {
+      prior_y <- ifelse(x_grid > 0, 0, 2 * prior_y)
+      post_y  <- ifelse(x_grid > 0, 0, post_y / max(1e-12, p_le0))
+    }
+    i0 <- which.min(abs(x_grid))
+
+    list(
+      bf10              = as.numeric(bf10),
+      log_bf10          = as.numeric(log_bf10),
+      d_prior0          = as.numeric(d_prior0),
+      d_post0           = as.numeric(d_post0),
+      x                 = as.numeric(x_grid),
+      prior_density     = as.numeric(prior_y),
+      posterior_density = as.numeric(post_y),
+      prior_at_zero     = as.numeric(prior_y[i0]),
+      posterior_at_zero = as.numeric(post_y[i0])
+    )
+  }
+
+.wilcox_prior_posterior <- function(delta_samples, wilcox_curve, alternative, ci_level = 0.95) {
+  one_sided <- .one_sided_code(alternative)
   s_use <- if (identical(one_sided, "right")) delta_samples[delta_samples >= 0]
            else if (identical(one_sided, "left")) delta_samples[delta_samples <= 0]
            else delta_samples
   if (length(s_use) < 5L) s_use <- delta_samples
   alpha <- (1 - ci_level) / 2
   qs <- stats::quantile(s_use, probs = c(alpha, 0.5, 1 - alpha), names = FALSE)
-  i0 <- which.min(abs(x_grid))
   list(
-    x = x_grid, prior_density = prior_y, posterior_density = post_y,
-    ci_lo = qs[1L], median = qs[2L], ci_hi = qs[3L],
-    prior_at_zero = prior_y[i0], posterior_at_zero = post_y[i0]
+    x                 = wilcox_curve$x,
+    prior_density     = wilcox_curve$prior_density,
+    posterior_density = wilcox_curve$posterior_density,
+    ci_lo             = qs[1L],
+    median            = qs[2L],
+    ci_hi             = qs[3L],
+    prior_at_zero     = wilcox_curve$prior_at_zero,
+    posterior_at_zero = wilcox_curve$posterior_at_zero
   )
 }
 
 # ---- Cached Bayesian plot steps (robustness + sequential) ----
 
 .bf_robustness_step <- jaspNg::jasp_step(cache = "auto") %jasp%
-  function(t_val, n1, n2, independent, alternative, user_rscale) {
+  function(t_val, n1, n2, independent, alternative) {
     r_grid <- sort(unique(c(
-      0.0005, seq(0.005, max(1.5, as.numeric(user_rscale)), length.out = 55L),
-      as.numeric(user_rscale), sqrt(0.5), 1.0, sqrt(2.0)
+      0.0005, seq(0.005, 1.5, length.out = 55L),
+      sqrt(0.5), 1.0, sqrt(2.0)
     )))
     r_grid <- r_grid[r_grid > 0]
     one_sided <- .one_sided_code(alternative)

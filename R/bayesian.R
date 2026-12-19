@@ -78,7 +78,7 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
 .emit_bayesian_plots <- function(report, tag, label, opts, bf10, log_bf10,
                                  is_wilcox, t_val = NULL, n1 = NULL, n2 = 0,
                                  independent = FALSE,
-                                 wilcox_samples = NULL, wilcox_fit = NULL,
+                                 wilcox_samples = NULL, wilcox_curve = NULL,
                                  seq_x = NULL, seq_y = NULL, seq_g = NULL, seq_lvls = NULL) {
   hyp <- .jg_hyp(opts$alternative)
   bf_type <- opts$bayes_factor_type
@@ -86,7 +86,7 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
 
   if (isTRUE(opts$prior_and_posterior_plot) && is.finite(bf10)) {
     pp <- if (isTRUE(is_wilcox)) {
-      .wilcox_prior_posterior(wilcox_samples, wilcox_fit, opts$prior_width, opts$alternative, ci_level = pp_ci)
+      .wilcox_prior_posterior(wilcox_samples, wilcox_curve, opts$alternative, ci_level = pp_ci)
     } else {
       .compute_student_prior_posterior(
         t_val = t_val, n1 = n1, n2 = n2, independent = independent,
@@ -126,8 +126,15 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
   if (isTRUE(opts$bf_robustness_plot) && !isTRUE(is_wilcox) && identical(opts$effect_size_standardized, "default")) {
     rob <- .bf_robustness_step(
       t_val = t_val, n1 = n1, n2 = n2, independent = independent,
-      alternative = opts$alternative, user_rscale = opts$prior_width
+      alternative = opts$alternative
     )
+    ur <- as.numeric(opts$prior_width)
+    if (is.finite(ur) && ur > 0 && is.finite(log_bf10) && !any(abs(rob$rscale - ur) <= 1e-12)) {
+      rs <- c(rob$rscale, ur)
+      lbfs <- c(rob$log_bf10, as.numeric(log_bf10))
+      ord <- order(rs)
+      rob <- list(rscale = rs[ord], log_bf10 = lbfs[ord], bf10 = exp(lbfs[ord]))
+    }
     if (length(rob$rscale) >= 2L) {
       spec <- jaspGraphsNg::jg_bf_robustness(
         rscale              = rob$rscale,
@@ -146,66 +153,68 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
   }
 
   if (isTRUE(opts$bf_sequential_plot) && !isTRUE(is_wilcox)) {
+    pa <- .normalize_prior_args(opts)
     seq_res <- if (isTRUE(independent)) {
       .bf_sequential_ind_step(
         seq_y, seq_g, seq_lvls, opts$alternative,
-        effect_size_standardized = opts$effect_size_standardized,
-        prior_width = opts$prior_width,
-        informative_type = opts$informative_standardized_effect_size,
-        cauchy_loc = opts$informative_cauchy_location,
-        cauchy_scale = opts$informative_cauchy_scale,
-        t_loc = opts$informative_t_location,
-        t_scale = opts$informative_t_scale,
-        t_df = opts$informative_t_df,
-        norm_mean = opts$informative_normal_mean,
-        norm_sd = opts$informative_normal_std
+        effect_size_standardized = pa$effect_size_standardized,
+        prior_width = pa$prior_width,
+        informative_type = pa$informative_type,
+        cauchy_loc = pa$cauchy_loc,
+        cauchy_scale = pa$cauchy_scale,
+        t_loc = pa$t_loc,
+        t_scale = pa$t_scale,
+        t_df = pa$t_df,
+        norm_mean = pa$norm_mean,
+        norm_sd = pa$norm_sd
       )
     } else {
       .bf_sequential_one_step(
         seq_x, opts$alternative,
-        effect_size_standardized = opts$effect_size_standardized,
-        prior_width = opts$prior_width,
-        informative_type = opts$informative_standardized_effect_size,
-        cauchy_loc = opts$informative_cauchy_location,
-        cauchy_scale = opts$informative_cauchy_scale,
-        t_loc = opts$informative_t_location,
-        t_scale = opts$informative_t_scale,
-        t_df = opts$informative_t_df,
-        norm_mean = opts$informative_normal_mean,
-        norm_sd = opts$informative_normal_std
+        effect_size_standardized = pa$effect_size_standardized,
+        prior_width = pa$prior_width,
+        informative_type = pa$informative_type,
+        cauchy_loc = pa$cauchy_loc,
+        cauchy_scale = pa$cauchy_scale,
+        t_loc = pa$t_loc,
+        t_scale = pa$t_scale,
+        t_df = pa$t_df,
+        norm_mean = pa$norm_mean,
+        norm_sd = pa$norm_sd
       )
     }
     if (length(seq_res$n) >= 2L) {
       rob_curves <- NULL
       if (isTRUE(opts$bf_sequential_plot_robustness) && identical(opts$effect_size_standardized, "default")) {
         run_seq_w <- function(w) {
+          pa_w <- .normalize_prior_args(opts, effect_size_standardized = "default", prior_width = w)
           if (isTRUE(independent)) {
             .bf_sequential_ind_step(
               seq_y, seq_g, seq_lvls, opts$alternative,
-              effect_size_standardized = "default",
-              prior_width = w,
-              informative_type = opts$informative_standardized_effect_size,
-              cauchy_loc = opts$informative_cauchy_location,
-              cauchy_scale = opts$informative_cauchy_scale,
-              t_loc = opts$informative_t_location,
-              t_scale = opts$informative_t_scale,
-              t_df = opts$informative_t_df,
-              norm_mean = opts$informative_normal_mean,
-              norm_sd = opts$informative_normal_std
+              effect_size_standardized = pa_w$effect_size_standardized,
+              prior_width = pa_w$prior_width,
+              informative_type = pa_w$informative_type,
+              cauchy_loc = pa_w$cauchy_loc,
+              cauchy_scale = pa_w$cauchy_scale,
+              t_loc = pa_w$t_loc,
+              t_scale = pa_w$t_scale,
+              t_df = pa_w$t_df,
+              norm_mean = pa_w$norm_mean,
+              norm_sd = pa_w$norm_sd
             )
           } else {
             .bf_sequential_one_step(
               seq_x, opts$alternative,
-              effect_size_standardized = "default",
-              prior_width = w,
-              informative_type = opts$informative_standardized_effect_size,
-              cauchy_loc = opts$informative_cauchy_location,
-              cauchy_scale = opts$informative_cauchy_scale,
-              t_loc = opts$informative_t_location,
-              t_scale = opts$informative_t_scale,
-              t_df = opts$informative_t_df,
-              norm_mean = opts$informative_normal_mean,
-              norm_sd = opts$informative_normal_std
+              effect_size_standardized = pa_w$effect_size_standardized,
+              prior_width = pa_w$prior_width,
+              informative_type = pa_w$informative_type,
+              cauchy_loc = pa_w$cauchy_loc,
+              cauchy_scale = pa_w$cauchy_scale,
+              t_loc = pa_w$t_loc,
+              t_scale = pa_w$t_scale,
+              t_df = pa_w$t_df,
+              norm_mean = pa_w$norm_mean,
+              norm_sd = pa_w$norm_sd
             )
           }
         }
@@ -260,6 +269,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
   }
 
   is_wilcox <- identical(opts$test, "wilcoxon")
+  pa <- .normalize_prior_args(opts)
   grp_lbl <- data$display_name(opts$group)
   desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
   bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
@@ -292,14 +302,11 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
     n1 <- length(sp$g1); n2 <- length(sp$g2)
 
     if (is_wilcox) {
-      mc <- .rank_sum_gibbs_step(
+      mc <- .rank_sum_gibbs(
         g1 = sp$g1, g2 = sp$g2, n_samples = opts$wilcoxon_samples,
         rscale = opts$prior_width, set_seed = opts$set_seed, seed = opts$seed
       )
-      wbf <- .wilcox_bf_from_samples(
-        mc$delta_samples, opts$prior_width, opts$alternative,
-        rb_log_d0 = mc$rb_log_d0, rb_p_le0 = mc$rb_p_le0, rb_p_gt0 = mc$rb_p_gt0
-      )
+      wbf <- .wilcox_bf_step(mc, opts$prior_width, opts$alternative)
       bf10 <- wbf$bf10
       lbf10 <- wbf$log_bf10
       bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
@@ -311,23 +318,23 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
       )
       per_dep[[dep]] <- list(
         view = view, sp = sp, label = dep_lbl, bf10 = bf10, log_bf10 = lbf10,
-        wilcox_samples = mc$delta_samples, wilcox_fit = wbf$post_fit
+        wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
       t_val <- as.numeric(stats::t.test(sp$g1, sp$g2, var.equal = TRUE)$statistic)
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = n2, independent = TRUE,
         alternative = opts$alternative,
-        effect_size_standardized = opts$effect_size_standardized,
-        prior_width = opts$prior_width,
-        informative_type = opts$informative_standardized_effect_size,
-        cauchy_loc = opts$informative_cauchy_location,
-        cauchy_scale = opts$informative_cauchy_scale,
-        t_loc = opts$informative_t_location,
-        t_scale = opts$informative_t_scale,
-        t_df = opts$informative_t_df,
-        norm_mean = opts$informative_normal_mean,
-        norm_sd = opts$informative_normal_std
+        effect_size_standardized = pa$effect_size_standardized,
+        prior_width = pa$prior_width,
+        informative_type = pa$informative_type,
+        cauchy_loc = pa$cauchy_loc,
+        cauchy_scale = pa$cauchy_scale,
+        t_loc = pa$t_loc,
+        t_scale = pa$t_scale,
+        t_df = pa$t_df,
+        norm_mean = pa$norm_mean,
+        norm_sd = pa$norm_sd
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
@@ -386,7 +393,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
       report, tag = dep, label = e$label, opts = opts,
       bf10 = e$bf10, log_bf10 = e$log_bf10, is_wilcox = is_wilcox,
       t_val = e$t_val, n1 = e$n1, n2 = e$n2, independent = TRUE,
-      wilcox_samples = e$wilcox_samples, wilcox_fit = e$wilcox_fit,
+      wilcox_samples = e$wilcox_samples, wilcox_curve = e$wilcox_curve,
       seq_y = e$sp$y, seq_g = e$sp$g, seq_lvls = e$sp$levels
     )
 
@@ -468,6 +475,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
   }
 
   is_wilcox <- identical(opts$test, "wilcoxon")
+  pa <- .normalize_prior_args(opts)
   desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
   bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
 
@@ -500,14 +508,11 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
     n1 <- length(po$diffs)
 
     if (is_wilcox) {
-      mc <- .sign_rank_gibbs_step(
+      mc <- .sign_rank_gibbs(
         diff_scores = po$diffs, n_samples = opts$wilcoxon_samples,
         rscale = opts$prior_width, set_seed = opts$set_seed, seed = opts$seed
       )
-      wbf <- .wilcox_bf_from_samples(
-        mc$delta_samples, opts$prior_width, opts$alternative,
-        rb_log_d0 = mc$rb_log_d0, rb_p_le0 = mc$rb_p_le0, rb_p_gt0 = mc$rb_p_gt0
-      )
+      wbf <- .wilcox_bf_step(mc, opts$prior_width, opts$alternative)
       bf10 <- wbf$bf10
       lbf10 <- wbf$log_bf10
       bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
@@ -519,23 +524,23 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       per_pair[[idx]] <- list(
         view = view, p1 = p1, p2 = p2, lbl1 = lbl1, lbl2 = lbl2, pair_lbl = pair_lbl,
         po = po, bf10 = bf10, log_bf10 = lbf10,
-        wilcox_samples = mc$delta_samples, wilcox_fit = wbf$post_fit
+        wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
       t_val <- as.numeric(stats::t.test(po$c1, po$c2, paired = TRUE)$statistic)
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = 0, independent = FALSE,
         alternative = opts$alternative,
-        effect_size_standardized = opts$effect_size_standardized,
-        prior_width = opts$prior_width,
-        informative_type = opts$informative_standardized_effect_size,
-        cauchy_loc = opts$informative_cauchy_location,
-        cauchy_scale = opts$informative_cauchy_scale,
-        t_loc = opts$informative_t_location,
-        t_scale = opts$informative_t_scale,
-        t_df = opts$informative_t_df,
-        norm_mean = opts$informative_normal_mean,
-        norm_sd = opts$informative_normal_std
+        effect_size_standardized = pa$effect_size_standardized,
+        prior_width = pa$prior_width,
+        informative_type = pa$informative_type,
+        cauchy_loc = pa$cauchy_loc,
+        cauchy_scale = pa$cauchy_scale,
+        t_loc = pa$t_loc,
+        t_scale = pa$t_scale,
+        t_df = pa$t_df,
+        norm_mean = pa$norm_mean,
+        norm_sd = pa$norm_sd
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         v1 = lbl1, v2 = lbl2,
@@ -593,7 +598,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       report, tag = tag, label = e$pair_lbl, opts = opts,
       bf10 = e$bf10, log_bf10 = e$log_bf10, is_wilcox = is_wilcox,
       t_val = e$t_val, n1 = e$n1, n2 = 0, independent = FALSE,
-      wilcox_samples = e$wilcox_samples, wilcox_fit = e$wilcox_fit,
+      wilcox_samples = e$wilcox_samples, wilcox_curve = e$wilcox_curve,
       seq_x = e$po$diffs
     )
 
@@ -683,6 +688,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
   }
 
   is_wilcox <- identical(opts$test, "wilcoxon")
+  pa <- .normalize_prior_args(opts)
   desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
   bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
 
@@ -714,14 +720,11 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
     n1 <- length(shifted)
 
     if (is_wilcox) {
-      mc <- .sign_rank_gibbs_step(
+      mc <- .sign_rank_gibbs(
         diff_scores = shifted, n_samples = opts$wilcoxon_samples,
         rscale = opts$prior_width, set_seed = opts$set_seed, seed = opts$seed
       )
-      wbf <- .wilcox_bf_from_samples(
-        mc$delta_samples, opts$prior_width, opts$alternative,
-        rb_log_d0 = mc$rb_log_d0, rb_p_le0 = mc$rb_p_le0, rb_p_gt0 = mc$rb_p_gt0
-      )
+      wbf <- .wilcox_bf_step(mc, opts$prior_width, opts$alternative)
       bf10 <- wbf$bf10
       lbf10 <- wbf$log_bf10
       bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
@@ -733,23 +736,23 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
       per_dep[[dep]] <- list(
         view = view, vo = vo, shifted = shifted, label = dep_lbl,
         bf10 = bf10, log_bf10 = lbf10,
-        wilcox_samples = mc$delta_samples, wilcox_fit = wbf$post_fit
+        wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
       t_val <- as.numeric(stats::t.test(shifted)$statistic)
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = 0, independent = FALSE,
         alternative = opts$alternative,
-        effect_size_standardized = opts$effect_size_standardized,
-        prior_width = opts$prior_width,
-        informative_type = opts$informative_standardized_effect_size,
-        cauchy_loc = opts$informative_cauchy_location,
-        cauchy_scale = opts$informative_cauchy_scale,
-        t_loc = opts$informative_t_location,
-        t_scale = opts$informative_t_scale,
-        t_df = opts$informative_t_df,
-        norm_mean = opts$informative_normal_mean,
-        norm_sd = opts$informative_normal_std
+        effect_size_standardized = pa$effect_size_standardized,
+        prior_width = pa$prior_width,
+        informative_type = pa$informative_type,
+        cauchy_loc = pa$cauchy_loc,
+        cauchy_scale = pa$cauchy_scale,
+        t_loc = pa$t_loc,
+        t_scale = pa$t_scale,
+        t_df = pa$t_df,
+        norm_mean = pa$norm_mean,
+        norm_sd = pa$norm_sd
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
@@ -803,7 +806,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
       report, tag = dep, label = e$label, opts = opts,
       bf10 = e$bf10, log_bf10 = e$log_bf10, is_wilcox = is_wilcox,
       t_val = e$t_val, n1 = e$n1, n2 = 0, independent = FALSE,
-      wilcox_samples = e$wilcox_samples, wilcox_fit = e$wilcox_fit,
+      wilcox_samples = e$wilcox_samples, wilcox_curve = e$wilcox_curve,
       seq_x = e$shifted
     )
 

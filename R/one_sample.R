@@ -47,30 +47,35 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
 
 .compute_one_sample_stats <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(vec_obj, student, wilcoxon, z_test, z_test_sd, test_value, alternative,
-           mean_ci_level, es_ci_level, desc_ci_level, bar_ci_level) {
+           mean_ci_level, es_ci_level) {
     x <- vec_obj$x
     n <- as.numeric(length(x))
     alt_r <- .r_alt(alternative)
     rows <- list()
+    m_ci_eff <- if (is.null(mean_ci_level)) 0.95 else mean_ci_level
 
     if (isTRUE(student)) {
-      tt <- stats::t.test(x, alternative = alt_r, mu = test_value, conf.level = mean_ci_level)
+      tt <- stats::t.test(x, alternative = alt_r, mu = test_value, conf.level = m_ci_eff)
       df_s <- as.numeric(tt$parameter)
       d <- (mean(x) - test_value) / stats::sd(x)
       # Borenstein et al. (2009), Ch. 4, Eq. (4.28 with r = 0.5)
       se_d <- sqrt((1 / n) + (d * d) / (2 * n))
-      alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-      lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
-      if (identical(alt_r, "greater")) lims[2L] <- Inf
-      else if (identical(alt_r, "less")) lims[1L] <- -Inf
-      es_ci <- sort(lims)
+      es_ci <- if (!is.null(es_ci_level)) {
+        alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
+        lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
+        if (identical(alt_r, "greater")) lims[2L] <- Inf
+        else if (identical(alt_r, "less")) lims[1L] <- -Inf
+        sort(lims)
+      } else {
+        c(NA_real_, NA_real_)
+      }
 
       rows[[length(rows) + 1L]] <- list(
         test = "Student", stat = as.numeric(tt$statistic), df = df_s,
         p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
         diff = as.numeric(tt$estimate) - test_value,
-        ci_lo = as.numeric(tt$conf.int[1L]) - test_value,
-        ci_hi = as.numeric(tt$conf.int[2L]) - test_value,
+        ci_lo = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[1L]) - test_value else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[2L]) - test_value else NA_real_,
         es = as.numeric(d), se_es = as.numeric(se_d),
         es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L]
       )
@@ -85,18 +90,18 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
       nd <- as.numeric(sum(nz))
       if (nd > 0) {
         wt_nz <- suppressWarnings(stats::wilcox.test(
-          x[nz], alternative = alt_r, mu = test_value, conf.level = mean_ci_level, conf.int = TRUE
+          x[nz], alternative = alt_r, mu = test_value, conf.level = m_ci_eff, conf.int = TRUE
         ))
         v_stat <- as.numeric(wt_nz$statistic)
         p_val  <- as.numeric(wt_nz$p.value)
         hl_est <- if (!is.null(wt_nz$estimate)) as.numeric(wt_nz$estimate) - test_value else stats::median(x[nz]) - test_value
-        hl_lo  <- if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[1L]) - test_value else NA_real_
-        hl_hi  <- if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[2L]) - test_value else NA_real_
+        hl_lo  <- if (!is.null(mean_ci_level) && !is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[1L]) - test_value else NA_real_
+        hl_hi  <- if (!is.null(mean_ci_level) && !is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[2L]) - test_value else NA_real_
         maxw <- (nd * (nd + 1)) / 2
         d <- (v_stat / maxw) * 2 - 1
         w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
         mr_se <- sqrt(w_se^2 * 4 / (maxw^2))
-        es_ci <- .rank_biserial_ci(d, mr_se, es_ci_level, alt_r)
+        es_ci <- if (!is.null(es_ci_level)) .rank_biserial_ci(d, mr_se, es_ci_level, alt_r) else c(NA_real_, NA_real_)
         if (all(is.finite(es_ci)) && es_ci[1L] == es_ci[2L]) es_ci <- c(NA_real_, NA_real_)
       } else {
         v_stat <- 0.0
@@ -123,21 +128,21 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
     if (isTRUE(z_test)) {
       zt <- .z_test_one_sample(
         x, mu = test_value, sigma = z_test_sd, alt_r = alt_r,
-        ci_mean = mean_ci_level, ci_es = es_ci_level
+        ci_mean = m_ci_eff, ci_es = if (is.null(es_ci_level)) 0.95 else es_ci_level
       )
       rows[[length(rows) + 1L]] <- list(
         test = "Z", stat = zt$stat, df = NA_real_,
         p = zt$p, mpr = .vovk_sellke_mpr(zt$p),
         diff = zt$estimate,
-        ci_lo = zt$conf_int[1L], ci_hi = zt$conf_int[2L],
+        ci_lo = if (!is.null(mean_ci_level)) zt$conf_int[1L] else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) zt$conf_int[2L] else NA_real_,
         es = zt$d, se_es = zt$se_es,
-        es_ci_lo = zt$es_ci[1L], es_ci_hi = zt$es_ci[2L]
+        es_ci_lo = if (!is.null(es_ci_level)) zt$es_ci[1L] else NA_real_,
+        es_ci_hi = if (!is.null(es_ci_level)) zt$es_ci[2L] else NA_real_
       )
     }
 
-    shapiro <- .shapiro_safe(x)
-    desc <- .vec_descriptives(x, ci_level = desc_ci_level, bar_ci_level = bar_ci_level)
-    list(rows = rows, shapiro = shapiro, desc = desc)
+    list(rows = rows)
   }
 
 .build_one_qq_step <- jaspNg::jasp_step(
@@ -145,7 +150,7 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
   max_rows = 50000L,
   limit_id = "plots/qq",
   title = "Q-Q Plot"
-) %jasp% function(view, keep_row_ids, dep_label, ci_level) {
+) %jasp% function(view, keep_row_ids, ci_level) {
   vo <- .extract_one_sample(view, keep_row_ids = keep_row_ids)
   jaspGraphsNg::jg_qq_plot(
     residuals  = vo$x - mean(vo$x),
@@ -263,6 +268,11 @@ TTestOneSample <- jaspNg::jasp_analysis(
 
   pb <- jaspNg::jasp_progress("Computing One Sample T-Test", total = length(opts$dependent))
 
+  mean_ci_arg <- if (isTRUE(opts$mean_difference) && isTRUE(opts$mean_difference_ci)) mean_ci_lvl else NULL
+  es_ci_arg   <- if (isTRUE(opts$effect_size) && isTRUE(opts$effect_size_ci)) es_ci_lvl else NULL
+  z_sd_arg    <- if (isTRUE(opts$z_test)) opts$z_test_sd else NULL
+  need_desc   <- isTRUE(opts$descriptives) || isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)
+
   for (dep in opts$dependent) {
     jaspNg::jasp_check_cancelled()
     dep_lbl <- data$display_name(dep)
@@ -273,15 +283,18 @@ TTestOneSample <- jaspNg::jasp_analysis(
       student       = opts$student,
       wilcoxon      = opts$wilcoxon,
       z_test        = opts$z_test,
-      z_test_sd     = opts$z_test_sd,
+      z_test_sd     = z_sd_arg,
       test_value    = opts$test_value,
       alternative   = opts$alternative,
-      mean_ci_level = mean_ci_lvl,
-      es_ci_level   = es_ci_lvl,
-      desc_ci_level = desc_ci_lvl,
-      bar_ci_level  = bar_ci_lvl
+      mean_ci_level = mean_ci_arg,
+      es_ci_level   = es_ci_arg
     )
-    per_dep[[dep]] <- list(view = view, label = dep_lbl, stats = st)
+    desc_d <- if (need_desc) {
+      .vec_descriptives(vo$x, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+    } else {
+      NULL
+    }
+    per_dep[[dep]] <- list(view = view, label = dep_lbl, stats = st, desc = desc_d)
 
     for (r in st$rows) {
       row <- list(var = dep_lbl, stat = r$stat, p = r$p)
@@ -300,10 +313,11 @@ TTestOneSample <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$normality_test)) {
-      norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = st$shapiro$w, p = st$shapiro$p)
+      sw <- .shapiro_safe(vo$x)
+      norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = sw$w, p = sw$p)
     }
     if (isTRUE(opts$descriptives)) {
-      d <- st$desc
+      d <- desc_d
       desc_rows[[length(desc_rows) + 1L]] <- list(
         var = dep_lbl, n = d$n, mean = d$mean, sd = d$sd, se = d$se, cv = d$cv
       )
@@ -346,7 +360,7 @@ TTestOneSample <- jaspNg::jasp_analysis(
   for (dep in opts$dependent) {
     entry <- per_dep[[dep]]
     dep_lbl <- entry$label
-    d <- entry$stats$desc
+    d <- entry$desc
 
     if (isTRUE(opts$descriptives_plot)) {
       spec <- jaspGraphsNg::jg_descriptives_interval(
@@ -379,7 +393,7 @@ TTestOneSample <- jaspNg::jasp_analysis(
 
     if (isTRUE(opts$qq_plot)) {
       report$optional(sprintf("plots/qq/%s", dep), function() {
-        spec <- .build_one_qq_step(entry$view, keep_row_ids = keep_rids, dep_label = dep_lbl, ci_level = qq_ci_lvl)
+        spec <- .build_one_qq_step(entry$view, keep_row_ids = keep_rids, ci_level = qq_ci_lvl)
         report$plot(sprintf("plots/qq/%s", dep), sprintf("Q-Q Plot \u2014 %s", dep_lbl), spec)
       }, title = sprintf("Q-Q Plot \u2014 %s", dep_lbl))
     }

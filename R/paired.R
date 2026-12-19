@@ -48,16 +48,17 @@ TTestPairedOptions <- jaspNg::jasp_options(
 
 .compute_paired_stats <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(pair_obj, student, wilcoxon, alternative, effect_size_correction,
-           mean_ci_level, es_ci_level, desc_ci_level, bar_ci_level) {
+           mean_ci_level, es_ci_level) {
     c1 <- pair_obj$c1
     c2 <- pair_obj$c2
     diffs <- pair_obj$diffs
     n <- as.numeric(length(c1))
     alt_r <- .r_alt(alternative)
+    m_ci_eff <- if (is.null(mean_ci_level)) 0.95 else mean_ci_level
     rows <- list()
 
     if (isTRUE(student)) {
-      tt <- stats::t.test(c1, c2, paired = TRUE, conf.level = mean_ci_level, alternative = alt_r)
+      tt <- stats::t.test(c1, c2, paired = TRUE, conf.level = m_ci_eff, alternative = alt_r)
       df_s <- as.numeric(tt$parameter)
       t_stat <- as.numeric(tt$statistic)
       sed <- stats::sd(diffs) / sqrt(n)
@@ -69,14 +70,18 @@ TTestPairedOptions <- jaspNg::jasp_options(
       }
       # Borenstein et al. (2009), Ch. 4, Eq. (4.28)
       se_d <- sqrt(((1 / n) + (d * d) / (2 * n)) * (2 * (1 - r_cor)))
-      alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-      lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
-      if (identical(alt_r, "greater")) lims[2L] <- Inf
-      else if (identical(alt_r, "less")) lims[1L] <- -Inf
-      es_ci <- sort(lims)
+      es_ci <- if (!is.null(es_ci_level)) {
+        alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
+        lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
+        if (identical(alt_r, "greater")) lims[2L] <- Inf
+        else if (identical(alt_r, "less")) lims[1L] <- -Inf
+        sort(lims)
+      } else {
+        c(NA_real_, NA_real_)
+      }
 
-      ci_lo <- if (identical(alt_r, "less")) -Inf else as.numeric(tt$conf.int[1L])
-      ci_hi <- if (identical(alt_r, "greater")) Inf else as.numeric(tt$conf.int[2L])
+      ci_lo <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "less")) -Inf else as.numeric(tt$conf.int[1L])
+      ci_hi <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "greater")) Inf else as.numeric(tt$conf.int[2L])
 
       rows[[length(rows) + 1L]] <- list(
         test = "Student", stat = t_stat, zstat = NA_real_, df = df_s,
@@ -98,25 +103,25 @@ TTestPairedOptions <- jaspNg::jasp_options(
       nd <- as.numeric(sum(nz))
       if (nd > 0) {
         wt_nz <- suppressWarnings(stats::wilcox.test(
-          c1[nz], c2[nz], paired = TRUE, conf.level = mean_ci_level, conf.int = TRUE, alternative = alt_r
+          c1[nz], c2[nz], paired = TRUE, conf.level = m_ci_eff, conf.int = TRUE, alternative = alt_r
         ))
         w_stat <- as.numeric(wt_nz$statistic)
         p_val  <- as.numeric(wt_nz$p.value)
         hl_est <- if (!is.null(wt_nz$estimate)) as.numeric(wt_nz$estimate) else stats::median(diffs[nz])
-        ci_lo  <- if (identical(alt_r, "less")) -Inf else if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[1L]) else NA_real_
-        ci_hi  <- if (identical(alt_r, "greater")) Inf else if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[2L]) else NA_real_
+        ci_lo  <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "less")) -Inf else if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[1L]) else NA_real_
+        ci_hi  <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "greater")) Inf else if (!is.null(wt_nz$conf.int)) as.numeric(wt_nz$conf.int[2L]) else NA_real_
         maxw <- (nd * (nd + 1)) / 2
         d <- (w_stat / maxw) * 2 - 1
         zstat <- (w_stat - (nd * (nd + 1)) / 4) / sqrt(((nd * (nd + 1)) * (2 * nd + 1)) / 24)
         w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
         mr_se <- sqrt(w_se^2 * 4 / (maxw^2))
-        es_ci <- .rank_biserial_ci(d, mr_se, es_ci_level, alt_r)
+        es_ci <- if (!is.null(es_ci_level)) .rank_biserial_ci(d, mr_se, es_ci_level, alt_r) else c(NA_real_, NA_real_)
       } else {
         w_stat <- 0.0
         p_val  <- 1.0
         hl_est <- 0.0
-        ci_lo  <- if (identical(alt_r, "less")) -Inf else NA_real_
-        ci_hi  <- if (identical(alt_r, "greater")) Inf else NA_real_
+        ci_lo  <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "less")) -Inf else NA_real_
+        ci_hi  <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "greater")) Inf else NA_real_
         d <- 0.0
         zstat <- NA_real_
         mr_se <- NA_real_
@@ -134,14 +139,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
       )
     }
 
-    shapiro <- .shapiro_safe(diffs)
-    morey_hw <- .morey_paired_ci(c1, c2, ci_level = desc_ci_level)
-    d1 <- .vec_descriptives(c1, ci_level = desc_ci_level, bar_ci_level = bar_ci_level)
-    d2 <- .vec_descriptives(c2, ci_level = desc_ci_level, bar_ci_level = bar_ci_level)
-    d1$morey_lo <- d1$mean - morey_hw[1L]; d1$morey_hi <- d1$mean + morey_hw[1L]
-    d2$morey_lo <- d2$mean - morey_hw[2L]; d2$morey_hi <- d2$mean + morey_hw[2L]
-
-    list(rows = rows, shapiro = shapiro, d1 = d1, d2 = d2)
+    list(rows = rows)
   }
 
 .build_paired_qq_step <- jaspNg::jasp_step(
@@ -149,7 +147,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
   max_rows = 50000L,
   limit_id = "plots/qq",
   title = "Q-Q Plot"
-) %jasp% function(view, keep_row_ids, pair_label, ci_level) {
+) %jasp% function(view, keep_row_ids, ci_level) {
   po <- .extract_pair(view, keep_row_ids = keep_row_ids)
   jaspGraphsNg::jg_qq_plot(
     residuals  = po$diffs - mean(po$diffs),
@@ -296,6 +294,10 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
 
   pb <- jaspNg::jasp_progress("Computing Paired Samples T-Test", total = length(pairs))
 
+  es_corr_arg <- if (isTRUE(opts$effect_size) && isTRUE(opts$student)) isTRUE(opts$effect_size_correction) else NULL
+  mean_ci_arg <- if (isTRUE(opts$mean_difference) && isTRUE(opts$mean_difference_ci)) mean_ci_lvl else NULL
+  es_ci_arg   <- if (isTRUE(opts$effect_size) && isTRUE(opts$effect_size_ci)) es_ci_lvl else NULL
+
   for (idx in seq_along(pairs)) {
     jaspNg::jasp_check_cancelled()
     p1 <- pairs[[idx]][1L]; p2 <- pairs[[idx]][2L]
@@ -312,13 +314,11 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
       student                = opts$student,
       wilcoxon               = opts$wilcoxon,
       alternative            = opts$alternative,
-      effect_size_correction = opts$effect_size_correction,
-      mean_ci_level          = mean_ci_lvl,
-      es_ci_level            = es_ci_lvl,
-      desc_ci_level          = desc_ci_lvl,
-      bar_ci_level           = bar_ci_lvl
+      effect_size_correction = es_corr_arg,
+      mean_ci_level          = mean_ci_arg,
+      es_ci_level            = es_ci_arg
     )
-    per_pair[[idx]] <- list(view = view, p1 = p1, p2 = p2, lbl1 = lbl1, lbl2 = lbl2, pair_lbl = pair_lbl, stats = st)
+    per_pair[[idx]] <- list(view = view, po = po, p1 = p1, p2 = p2, lbl1 = lbl1, lbl2 = lbl2, pair_lbl = pair_lbl, stats = st)
 
     for (r in st$rows) {
       row <- list(v1 = lbl1, v2 = lbl2, stat = r$stat, df = r$df, p = r$p)
@@ -338,8 +338,9 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$normality_test)) {
+      sw <- .shapiro_safe(po$diffs)
       norm_rows[[length(norm_rows) + 1L]] <- list(
-        v1 = lbl1, v2 = lbl2, w = st$shapiro$w, p = st$shapiro$p
+        v1 = lbl1, v2 = lbl2, w = sw$w, p = sw$p
       )
     }
 
@@ -391,17 +392,24 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     )
   }
 
+  need_pair_desc <- isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)
   for (idx in seq_along(per_pair)) {
     entry <- per_pair[[idx]]
     tag <- sprintf("%s_%s", entry$p1, entry$p2)
     groups <- c(entry$lbl1, entry$lbl2)
-    means  <- c(entry$stats$d1$mean, entry$stats$d2$mean)
+    d1 <- NULL; d2 <- NULL; means <- NULL
+    if (need_pair_desc) {
+      d1 <- .vec_descriptives(entry$po$c1, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      d2 <- .vec_descriptives(entry$po$c2, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      means <- c(d1$mean, d2$mean)
+    }
 
     if (isTRUE(opts$descriptives_plot)) {
+      morey_hw <- .morey_paired_ci(entry$po$c1, entry$po$c2, ci_level = desc_ci_lvl)
       spec <- jaspGraphsNg::jg_descriptives_interval(
         groups = groups, estimates = means,
-        ci_lower = c(entry$stats$d1$morey_lo, entry$stats$d2$morey_lo),
-        ci_upper = c(entry$stats$d1$morey_hi, entry$stats$d2$morey_hi),
+        ci_lower = means - morey_hw,
+        ci_upper = means + morey_hw,
         group_label = "Measure", value_label = "Mean",
         interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100))),
         width = 420L, height = 300L
@@ -411,11 +419,11 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
 
     if (isTRUE(opts$bar_plot)) {
       if (identical(opts$bar_plot_error_type, "se")) {
-        lo <- means - c(entry$stats$d1$se, entry$stats$d2$se)
-        hi <- means + c(entry$stats$d1$se, entry$stats$d2$se)
+        lo <- means - c(d1$se, d2$se)
+        hi <- means + c(d1$se, d2$se)
       } else {
-        lo <- c(entry$stats$d1$bar_ci_lo, entry$stats$d2$bar_ci_lo)
-        hi <- c(entry$stats$d1$bar_ci_hi, entry$stats$d2$bar_ci_hi)
+        lo <- c(d1$bar_ci_lo, d2$bar_ci_lo)
+        hi <- c(d1$bar_ci_hi, d2$bar_ci_hi)
       }
       spec <- jaspGraphsNg::jg_bar_plot(
         groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
@@ -429,7 +437,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
 
     if (isTRUE(opts$qq_plot)) {
       report$optional(sprintf("plots/qq/%s", tag), function() {
-        spec <- .build_paired_qq_step(entry$view, keep_row_ids = keep_rids, pair_label = entry$pair_lbl, ci_level = qq_ci_lvl)
+        spec <- .build_paired_qq_step(entry$view, keep_row_ids = keep_rids, ci_level = qq_ci_lvl)
         report$plot(sprintf("plots/qq/%s", tag), sprintf("Q-Q Plot \u2014 %s", entry$pair_lbl), spec)
       }, title = sprintf("Q-Q Plot \u2014 %s", entry$pair_lbl))
     }
