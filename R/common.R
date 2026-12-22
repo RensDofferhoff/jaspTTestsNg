@@ -19,11 +19,7 @@
 }
 
 .vovk_sellke_mpr <- function(p) {
-  if (!is.finite(p) || p < 0) return(NA_real_)
-  if (p == 0) return(Inf)
-  inv_e <- exp(-1)
-  if (p >= inv_e) return(1.0)
-  1.0 / (-exp(1) * p * log(p))
+  jaspBayesNg::jb_vovk_sellke_mpr(p)
 }
 
 #' Normalize `pairs` option from QML (`{types, value}`), JSON list-of-lists, or 2-col matrix.

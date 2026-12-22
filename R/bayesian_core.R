@@ -9,21 +9,8 @@
   else FALSE
 }
 
-.recode_bf <- function(bf10, bf_type) {
-  if (!is.finite(bf10)) {
-    if (is.infinite(bf10) && bf10 > 0) {
-      if (identical(bf_type, "BF01")) return(0.0)
-      return(Inf)
-    }
-    return(NA_real_)
-  }
-  if (identical(bf_type, "BF01")) {
-    if (bf10 == 0) Inf else 1.0 / bf10
-  } else if (identical(bf_type, "LogBF10")) {
-    if (bf10 <= 0) -Inf else log(bf10)
-  } else {
-    bf10
-  }
+.recode_bf <- function(bf10, bf_type = "BF10", log_bf10 = NULL) {
+  jaspBayesNg::jb_recode_bf(bf10, bf_type, log_bf10 = log_bf10)
 }
 
 # ---- Informed prior helpers (Gronau et al. 2020, exact match to Classic) ----
@@ -168,6 +155,9 @@
     null_iv <- if (isFALSE(one_sided)) c(-Inf, Inf)
                else if (identical(one_sided, "right")) c(0, Inf)
                else c(-Inf, 0)
+    # Known CRAN `BayesFactor 0.9.12-4.8` caveat: extreme opposing-tail one-sided JZS
+    # t-tests experience `1 - cdf` cancellation at |t| >= 12; intentionally retained
+    # untouched here so `jaspTTestsNg` remains a faithful CRAN reference.
     bf_obj <- BayesFactor::ttest.tstat(
       t = t_val,
       n1 = as.numeric(n1),
@@ -702,6 +692,7 @@
                else if (identical(one_sided, "right")) c(0, Inf)
                else c(-Inf, 0)
     log_bfs <- vapply(r_grid, function(rw) {
+      # Faithful CRAN `BayesFactor::ttest.tstat` reference (see caveat in `.compute_bayesian_student_bf`).
       res <- tryCatch(
         BayesFactor::ttest.tstat(
           t = t_val, n1 = as.numeric(n1), n2 = if (isTRUE(independent)) as.numeric(n2) else 0,

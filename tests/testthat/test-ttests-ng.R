@@ -435,3 +435,38 @@ test_that("Layer 5: CAS caches heavy Classical + Bayesian MCMC steps across opti
   bf01 <- m2$document$nodes[[1L]]$rows[[1L]]$bf
   expect_equal(bf01, 1 / bf10, tolerance = 1e-12)
 })
+
+test_that("Layer 6: jaspBayesNg delegation preserves exact LogBF10 beyond float64 overflow & VS-MPR parity", {
+  td <- tempfile("jasp_tt_l6_")
+  dir.create(td)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+
+  # Direct helper checks (exact log_bf10 recoding + Vovk-Sellke MPR delegation)
+  expect_equal(.recode_bf(Inf, "LogBF10", log_bf10 = 1000.0), 1000.0)
+  expect_equal(.recode_bf(Inf, "BF01",    log_bf10 = 1000.0), 0.0)
+  expect_equal(.recode_bf(0.0, "LogBF10", log_bf10 = -1000.0), -1000.0)
+  expect_equal(.recode_bf(0.0, "BF01",    log_bf10 = -1000.0), Inf)
+  expect_equal(.vovk_sellke_mpr(0.01), jaspBayesNg::jb_vovk_sellke_mpr(0.01), tolerance = 1e-15)
+
+  # End-to-end extreme one-sample t-test where exp(log_bf10) overflows to Inf,
+  # yet LogBF10 returns the exact finite log_bf10 from BayesFactor::ttest.tstat
+  set.seed(2026)
+  x_ext <- stats::rnorm(250L, mean = 50.0, sd = 1.0)
+  ds_ext <- jaspNg::jasp_dataset_from_df(data.frame(y = x_ext), file.path(td, "ext.arrow"))
+  r_log <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianOneSample, ds_ext,
+    list(dependent = "y", bayesFactorType = "LogBF10")
+  )
+  r_10 <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianOneSample, ds_ext,
+    list(dependent = "y", bayesFactorType = "BF10")
+  )
+  r_01 <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianOneSample, ds_ext,
+    list(dependent = "y", bayesFactorType = "BF01")
+  )
+  lbf <- r_log$table("ttest_main")$rows[[1L]]$bf
+  expect_true(is.numeric(lbf) && is.finite(lbf) && lbf > 750.0)
+  expect_identical(r_10$table("ttest_main")$rows[[1L]]$bf, "Inf")
+  expect_equal(r_01$table("ttest_main")$rows[[1L]]$bf, 0.0)
+})

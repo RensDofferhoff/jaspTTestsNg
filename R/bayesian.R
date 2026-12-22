@@ -309,7 +309,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
       wbf <- .wilcox_bf_step(mc, opts$prior_width, opts$alternative)
       bf10 <- wbf$bf10
       lbf10 <- wbf$log_bf10
-      bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
+      bf_val <- .recode_bf(bf10, opts$bayes_factor_type, log_bf10 = lbf10)
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
         bf = bf_val,
@@ -338,7 +338,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
-        bf = .recode_bf(br$bf10, opts$bayes_factor_type),
+        bf = .recode_bf(br$bf10, opts$bayes_factor_type, log_bf10 = br$log_bf10),
         error_pct = br$error_pct
       )
       per_dep[[dep]] <- list(
@@ -515,7 +515,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       wbf <- .wilcox_bf_step(mc, opts$prior_width, opts$alternative)
       bf10 <- wbf$bf10
       lbf10 <- wbf$log_bf10
-      bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
+      bf_val <- .recode_bf(bf10, opts$bayes_factor_type, log_bf10 = lbf10)
       main_rows[[length(main_rows) + 1L]] <- list(
         v1 = lbl1, v2 = lbl2,
         bf = bf_val,
@@ -544,7 +544,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         v1 = lbl1, v2 = lbl2,
-        bf = .recode_bf(br$bf10, opts$bayes_factor_type),
+        bf = .recode_bf(br$bf10, opts$bayes_factor_type, log_bf10 = br$log_bf10),
         error_pct = br$error_pct
       )
       per_pair[[idx]] <- list(
@@ -727,7 +727,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
       wbf <- .wilcox_bf_step(mc, opts$prior_width, opts$alternative)
       bf10 <- wbf$bf10
       lbf10 <- wbf$log_bf10
-      bf_val <- if (identical(opts$bayes_factor_type, "LogBF10")) lbf10 else .recode_bf(bf10, opts$bayes_factor_type)
+      bf_val <- .recode_bf(bf10, opts$bayes_factor_type, log_bf10 = lbf10)
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
         bf = bf_val,
@@ -756,7 +756,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
-        bf = .recode_bf(br$bf10, opts$bayes_factor_type),
+        bf = .recode_bf(br$bf10, opts$bayes_factor_type, log_bf10 = br$log_bf10),
         error_pct = br$error_pct
       )
       per_dep[[dep]] <- list(
