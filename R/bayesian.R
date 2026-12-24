@@ -120,7 +120,27 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
       show_pizza        = isTRUE(opts$prior_and_posterior_plot_additional_info),
       show_cri          = isTRUE(opts$prior_and_posterior_plot_additional_info)
     )
-    report$plot(sprintf("plots/prior_post/%s", tag), sprintf("Prior and Posterior \u2014 %s", label), spec)
+    report$plot(
+      sprintf("plots/prior_post/%s", tag),
+      sprintf("Prior and Posterior \u2014 %s", label),
+      spec,
+      export = list(
+        variable        = label,
+        bfType          = bf_type,
+        bf10            = as.numeric(bf10),
+        bf01            = if (is.finite(bf10) && bf10 > 0) 1 / as.numeric(bf10) else NA_real_,
+        logBF10         = as.numeric(log_bf10),
+        medianDelta     = as.numeric(pp$median),
+        ciLow           = as.numeric(pp$ci_lo),
+        ciHigh          = as.numeric(pp$ci_hi),
+        ciLevel         = as.numeric(pp_ci),
+        priorWidth      = as.numeric(opts$prior_width),
+        priorType       = as.character(opts$effect_size_standardized),
+        alternative     = as.character(opts$alternative),
+        priorAtZero     = as.numeric(pp$prior_at_zero),
+        posteriorAtZero = as.numeric(pp$posterior_at_zero)
+      )
+    )
   }
 
   if (isTRUE(opts$bf_robustness_plot) && !isTRUE(is_wilcox) && identical(opts$effect_size_standardized, "default")) {
@@ -148,7 +168,32 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
         show_max_bf         = isTRUE(opts$bf_robustness_plot_additional_info),
         show_pizza          = isTRUE(opts$bf_robustness_plot_additional_info)
       )
-      report$plot(sprintf("plots/robustness/%s", tag), sprintf("Bayes Factor Robustness Check \u2014 %s", label), spec)
+      rob_bf_at <- function(target_r) {
+        idx <- which.min(abs(rob$rscale - target_r))
+        .recode_bf(rob$bf10[idx], bf_type, log_bf10 = rob$log_bf10[idx])
+      }
+      fin_idx <- which(is.finite(rob$log_bf10))
+      best_idx <- if (length(fin_idx) > 0L) {
+        if (identical(bf_type, "BF01")) fin_idx[which.min(rob$log_bf10[fin_idx])]
+        else fin_idx[which.max(rob$log_bf10[fin_idx])]
+      } else 1L
+      report$plot(
+        sprintf("plots/robustness/%s", tag),
+        sprintf("Bayes Factor Robustness Check \u2014 %s", label),
+        spec,
+        export = list(
+          variable         = label,
+          bfType           = bf_type,
+          alternative      = as.character(opts$alternative),
+          userPriorWidth   = as.numeric(opts$prior_width),
+          userPriorBF      = .recode_bf(bf10, bf_type, log_bf10 = log_bf10),
+          maxBF            = .recode_bf(rob$bf10[best_idx], bf_type, log_bf10 = rob$log_bf10[best_idx]),
+          maxBFPriorWidth  = as.numeric(rob$rscale[best_idx]),
+          mediumPriorBF    = rob_bf_at(sqrt(2) / 2),
+          widePriorBF      = rob_bf_at(1.0),
+          ultrawidePriorBF = rob_bf_at(sqrt(2))
+        )
+      )
     }
   }
 
