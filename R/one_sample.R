@@ -2,7 +2,7 @@
 # Wired 1:1 to upstream `TTestOneSample.qml` with full Classic numerical parity.
 
 TTestOneSampleOptions <- jaspNg::jasp_options(
-  dependent                     = jaspNg::opt_vars(default = character(0)),
+  dependent                     = jaspNg::opt_vars(default = character(0), min_numeric_levels = 2L),
   student                       = jaspNg::opt_bool(default = TRUE),
   wilcoxon                      = jaspNg::opt_bool(default = FALSE),
   z_test                        = jaspNg::opt_bool(default = FALSE),

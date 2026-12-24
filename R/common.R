@@ -52,6 +52,37 @@
   out
 }
 
+#' Validate `min_numeric_levels = 2L` for columns selected inside `pairs` (`opt_list`).
+.validate_pairs_min_numeric_levels <- function(data, all_vars) {
+  if (length(all_vars) == 0L) return(invisible(NULL))
+  cols <- unique(all_vars[all_vars %in% data$columns])
+  if (length(cols) == 0L) return(invisible(NULL))
+  df <- data$select(cols)$to_data_frame()
+  errs <- list()
+  for (i in seq_along(cols)) {
+    col <- cols[i]
+    vec <- df[[i]]
+    num <- if (is.numeric(vec)) vec else suppressWarnings(as.numeric(as.character(vec)))
+    actual_num <- length(unique(num[is.finite(num)]))
+    if (actual_num < 2L) {
+      disp <- data$display_name(col)
+      errs[[length(errs) + 1L]] <- jaspNg::jasp_option_error(
+        option   = "pairs",
+        message  = sprintf(
+          "Minimum number of numeric values is 2. Variable %s has only %d different numeric values.",
+          disp, actual_num
+        ),
+        variable = disp,
+        code     = "min_numeric_levels"
+      )
+    }
+  }
+  if (length(errs) > 0L) {
+    jaspNg::jasp_validation_error(option_errors = errs)
+  }
+  invisible(NULL)
+}
+
 #' Exact non-central t confidence limits (MBESS v4.6 M1/M2 method, matches Classic jaspTTests).
 .conf_limits_nct <- function(ncp, df, alpha_lower, alpha_upper, tol = 1e-9) {
   if (!is.finite(ncp) || !is.finite(df) || df <= 0) {

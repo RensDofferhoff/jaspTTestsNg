@@ -222,6 +222,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
   }
 
   all_vars <- unique(unlist(pairs, use.names = FALSE))
+  .validate_pairs_min_numeric_levels(data, all_vars)
   keep_rids <- NULL
   if (identical(opts$na_action, "listwise") && length(all_vars) > 2L) {
     lw_df <- data$select(all_vars)$to_data_frame(include_row_id = TRUE)
@@ -302,7 +303,11 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     jaspNg::jasp_check_cancelled()
     p1 <- pairs[[idx]][1L]; p2 <- pairs[[idx]][2L]
     if (identical(p1, p2)) {
-      jaspNg::jasp_validation_error(sprintf("Paired variables must be distinct (got '%s' twice).", p1))
+      jaspNg::jasp_validation_error(
+        sprintf("Paired variables must be distinct (got '%s' twice).", data$display_name(p1)),
+        option = "pairs",
+        variable = data$display_name(p1)
+      )
     }
     lbl1 <- data$display_name(p1)
     lbl2 <- data$display_name(p2)

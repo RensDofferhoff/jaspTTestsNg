@@ -43,8 +43,8 @@
 }
 
 TTestBayesianIndependentOptions <- .bayesian_common_options(list(
-  dependent = jaspNg::opt_vars(default = character(0)),
-  group     = jaspNg::opt_var(default = NULL)
+  dependent = jaspNg::opt_vars(default = character(0), min_numeric_levels = 2L),
+  group     = jaspNg::opt_var(default = NULL, min_levels = 2L, max_levels = 2L)
 ))
 
 TTestBayesianPairedOptions <- .bayesian_common_options(list(
@@ -54,7 +54,7 @@ TTestBayesianPairedOptions <- .bayesian_common_options(list(
 ))
 
 TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
-  dependent                = jaspNg::opt_vars(default = character(0)),
+  dependent                = jaspNg::opt_vars(default = character(0), min_numeric_levels = 2L),
   test_value               = jaspNg::opt_number(default = 0.0),
   standardized_effect_size = jaspNg::opt_bool(default = TRUE)
 ))
@@ -466,6 +466,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
   }
 
   all_vars <- unique(unlist(pairs, use.names = FALSE))
+  .validate_pairs_min_numeric_levels(data, all_vars)
   keep_rids <- NULL
   if (identical(opts$na_action, "listwise") && length(all_vars) > 2L) {
     lw_df <- data$select(all_vars)$to_data_frame(include_row_id = TRUE)

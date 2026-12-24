@@ -2,8 +2,8 @@
 # Wired 1:1 to upstream `TTestIndependentSamples.qml` with full Classic numerical parity.
 
 TTestIndependentOptions <- jaspNg::jasp_options(
-  dependent                       = jaspNg::opt_vars(default = character(0)),
-  group                           = jaspNg::opt_var(default = NULL),
+  dependent                       = jaspNg::opt_vars(default = character(0), min_numeric_levels = 2L),
+  group                           = jaspNg::opt_var(default = NULL, min_levels = 2L, max_levels = 2L),
   student                         = jaspNg::opt_bool(default = TRUE),
   welch                           = jaspNg::opt_bool(default = FALSE),
   mann_whitney_u                  = jaspNg::opt_bool(default = FALSE),
@@ -48,9 +48,10 @@ TTestIndependentOptions <- jaspNg::jasp_options(
 
   lvls <- if (is.factor(g_raw)) intersect(levels(g_raw), unique(g)) else sort(unique(g))
   if (length(lvls) != 2L) {
-    jaspNg::jasp_validation_error(sprintf(
-      "Grouping variable must have exactly 2 non-empty levels (found %d).", length(lvls)
-    ))
+    jaspNg::jasp_validation_error(
+      sprintf("Grouping variable must have exactly 2 non-empty levels (found %d).", length(lvls)),
+      option = "group"
+    )
   }
   g1 <- y[g == lvls[1L]]
   g2 <- y[g == lvls[2L]]

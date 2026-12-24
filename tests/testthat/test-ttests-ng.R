@@ -470,3 +470,111 @@ test_that("Layer 6: jaspBayesNg delegation preserves exact LogBF10 beyond float6
   expect_identical(r_10$table("ttest_main")$rows[[1L]]$bf, "Inf")
   expect_equal(r_01$table("ttest_main")$rows[[1L]]$bf, 0.0)
 })
+
+test_that("Layer 7: declarative column constraints check observed factor levels and tag option_errors", {
+  td <- tempfile("jasp_tt_l7_")
+  dir.create(td)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+
+  all_lvls <- c("L1", "L2", "L3", "L4", "L5")
+
+  # 5 declared levels, only 2 observed -> MUST pass min_levels=2, max_levels=2
+  df_2obs <- data.frame(
+    y     = c(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0),
+    y_con = rep(5.0, 8L),
+    g2    = factor(c("L2", "L2", "L2", "L2", "L4", "L4", "L4", "L4"), levels = all_lvls),
+    g3    = factor(c("L1", "L1", "L1", "L2", "L2", "L2", "L3", "L3"), levels = all_lvls),
+    g1    = factor(rep("L1", 8L), levels = all_lvls),
+    y_na  = c(1.0, 2.0, 3.0, 4.0, NA_real_, NA_real_, NA_real_, NA_real_)
+  )
+  ds <- jaspNg::jasp_dataset_from_df(df_2obs, file.path(td, "levels.arrow"))
+
+  res_ok <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestIndependentSamples, ds,
+    list(dependent = "y", group = "g2", student = TRUE, descriptives = TRUE)
+  )
+  jaspNg::expect_valid_document(res_ok$document)
+  desc_rows <- res_ok$table("group_descriptives")$rows
+  expect_identical(vapply(desc_rows, `[[`, character(1L), "group"), c("L2", "L4"))
+
+  res_bok <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestBayesianIndependentSamples, ds,
+    list(dependent = "y", group = "g2")
+  )
+  jaspNg::expect_valid_document(res_bok$document)
+
+  # 5 declared levels, 3 observed -> raises jasp_validation_error with option == "group"
+  err3 <- tryCatch(
+    {
+      jaspNg::jasp_run_analysis(
+        jaspTTestsNg::TTestIndependentSamples, ds,
+        list(dependent = "y", group = "g3", student = TRUE)
+      )
+      NULL
+    },
+    jasp_validation_error = function(e) e
+  )
+  expect_s3_class(err3, "jasp_validation_error")
+  expect_length(err3$option_errors, 1L)
+  expect_identical(err3$option_errors[[1L]]$option, "group")
+  expect_identical(err3$option_errors[[1L]]$code, "max_levels")
+
+  # 5 declared levels, 1 observed -> raises jasp_validation_error with option == "group"
+  err1 <- tryCatch(
+    {
+      jaspNg::jasp_run_analysis(
+        jaspTTestsNg::TTestIndependentSamples, ds,
+        list(dependent = "y", group = "g1", student = TRUE)
+      )
+      NULL
+    },
+    jasp_validation_error = function(e) e
+  )
+  expect_s3_class(err1, "jasp_validation_error")
+  expect_identical(err1$option_errors[[1L]]$option, "group")
+  expect_identical(err1$option_errors[[1L]]$code, "min_levels")
+
+  # Post-NA level drop (2 observed in group overall, but 1 group all-NA in y_na) -> option == "group"
+  err_na <- tryCatch(
+    {
+      jaspNg::jasp_run_analysis(
+        jaspTTestsNg::TTestIndependentSamples, ds,
+        list(dependent = "y_na", group = "g2", student = TRUE)
+      )
+      NULL
+    },
+    jasp_validation_error = function(e) e
+  )
+  expect_s3_class(err_na, "jasp_validation_error")
+  expect_identical(err_na$option_errors[[1L]]$option, "group")
+
+  # Constant dependent column -> option == "dependent"
+  err_dep <- tryCatch(
+    {
+      jaspNg::jasp_run_analysis(
+        jaspTTestsNg::TTestIndependentSamples, ds,
+        list(dependent = "y_con", group = "g2", student = TRUE)
+      )
+      NULL
+    },
+    jasp_validation_error = function(e) e
+  )
+  expect_s3_class(err_dep, "jasp_validation_error")
+  expect_identical(err_dep$option_errors[[1L]]$option, "dependent")
+  expect_identical(err_dep$option_errors[[1L]]$code, "min_numeric_levels")
+
+  # Constant column inside pairs -> option == "pairs"
+  err_pair <- tryCatch(
+    {
+      jaspNg::jasp_run_analysis(
+        jaspTTestsNg::TTestPairedSamples, ds,
+        list(pairs = list(c("y", "y_con")), student = TRUE)
+      )
+      NULL
+    },
+    jasp_validation_error = function(e) e
+  )
+  expect_s3_class(err_pair, "jasp_validation_error")
+  expect_identical(err_pair$option_errors[[1L]]$option, "pairs")
+  expect_identical(err_pair$option_errors[[1L]]$code, "min_numeric_levels")
+})
