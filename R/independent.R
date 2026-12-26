@@ -61,7 +61,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
 
   m1 <- mean(g1); m2 <- mean(g2)
   resid <- ifelse(g == lvls[1L], y - m1, y - m2)
-  sd_r <- stats::sd(resid)
+  sd_r <- .safe_sd(resid)
   std_resid <- if (is.finite(sd_r) && sd_r > 0) resid / sd_r else resid
 
   list(
@@ -84,13 +84,16 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     n1 <- as.numeric(length(g1))
     n2 <- as.numeric(length(g2))
     m1 <- mean(g1); m2 <- mean(g2)
-    s1 <- stats::sd(g1); s2 <- stats::sd(g2)
-    v1 <- s1 * s1; v2 <- s2 * s2
+    s1 <- .safe_sd(g1); s2 <- .safe_sd(g2)
+    s_max <- max(abs(s1), abs(s2))
+    r1 <- if (is.finite(s_max) && s_max > 0) s1 / s_max else 0.0
+    r2 <- if (is.finite(s_max) && s_max > 0) s2 / s_max else 0.0
     alt_r <- .r_alt(alternative)
     m_ci_eff <- if (is.null(mean_ci_level)) 0.95 else mean_ci_level
 
-    sp <- sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2))
     a_df <- n1 + n2 - 2
+    sp_scaled <- sqrt(((n1 - 1) * r1 * r1 + (n2 - 1) * r2 * r2) / a_df)
+    s_welch_scaled <- sqrt(0.5 * (r1 * r1 + r2 * r2))
     j_hedges <- exp(lgamma(a_df / 2) - (log(sqrt(a_df / 2)) + lgamma((a_df - 1) / 2)))
 
     calc_es <- function(df_test, is_welch = FALSE) {
@@ -98,19 +101,19 @@ TTestIndependentOptions <- jaspNg::jasp_options(
         return(list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_))
       }
       diff_m <- m1 - m2
-      s_den <- if (is_welch) sqrt(0.5 * (v1 + v2)) else sp
+      s_den_scaled <- if (is_welch) s_welch_scaled else sp_scaled
       if (identical(effect_size_type, "glass")) {
-        d <- if (s2 > 0) diff_m / s2 else NA_real_
+        d <- if (is.finite(s2) && s2 > 0) diff_m / s2 else NA_real_
         j_factor <- 1.0
         ni_sum <- n2
         df_es <- n2 - 1
       } else if (identical(effect_size_type, "hedges")) {
-        d <- if (s_den > 0) (diff_m / s_den) * j_hedges else NA_real_
+        d <- if (is.finite(s_max) && s_max > 0 && s_den_scaled > 0) ((diff_m / s_max) / s_den_scaled) * j_hedges else NA_real_
         j_factor <- j_hedges
         ni_sum <- n1 + n2
         df_es <- df_test
       } else {
-        d <- if (s_den > 0) diff_m / s_den else NA_real_
+        d <- if (is.finite(s_max) && s_max > 0 && s_den_scaled > 0) (diff_m / s_max) / s_den_scaled else NA_real_
         j_factor <- 1.0
         ni_sum <- n1 + n2
         df_es <- df_test
@@ -140,35 +143,38 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     rows <- list()
 
     if (isTRUE(student)) {
-      tt <- stats::t.test(g1, g2, var.equal = TRUE, alternative = alt_r, conf.level = m_ci_eff)
-      df_s <- as.numeric(tt$parameter)
-      es <- calc_es(df_s, is_welch = FALSE)
+      tt <- .two_sample_t_test(g1, g2, var_equal = TRUE, alt_r = alt_r, conf_level = m_ci_eff)
+      df_s <- tt$df
+      es <- if (isTRUE(tt$zero_var)) list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_) else calc_es(df_s, is_welch = FALSE)
       rows[[length(rows) + 1L]] <- list(
-        test = "Student", stat = as.numeric(tt$statistic), df = df_s,
-        p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
-        diff = m1 - m2, se = as.numeric(tt$stderr),
-        ci_lo = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[1L]) else NA_real_,
-        ci_hi = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[2L]) else NA_real_,
+        test = "Student", stat = tt$stat, df = df_s,
+        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
+        diff = tt$diff, se = tt$se,
+        ci_lo = if (!is.null(mean_ci_level)) tt$conf_int[1L] else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) tt$conf_int[2L] else NA_real_,
         es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
       )
     }
 
     if (isTRUE(welch)) {
-      tt <- stats::t.test(g1, g2, var.equal = FALSE, alternative = alt_r, conf.level = m_ci_eff)
-      df_w <- as.numeric(tt$parameter)
-      es <- calc_es(df_w, is_welch = TRUE)
+      tt <- .two_sample_t_test(g1, g2, var_equal = FALSE, alt_r = alt_r, conf_level = m_ci_eff)
+      df_w <- tt$df
+      es <- if (isTRUE(tt$zero_var)) list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_) else calc_es(df_w, is_welch = TRUE)
       rows[[length(rows) + 1L]] <- list(
-        test = "Welch", stat = as.numeric(tt$statistic), df = df_w,
-        p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
-        diff = m1 - m2, se = as.numeric(tt$stderr),
-        ci_lo = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[1L]) else NA_real_,
-        ci_hi = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[2L]) else NA_real_,
+        test = "Welch", stat = tt$stat, df = df_w,
+        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
+        diff = tt$diff, se = tt$se,
+        ci_lo = if (!is.null(mean_ci_level)) tt$conf_int[1L] else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) tt$conf_int[2L] else NA_real_,
         es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
       )
     }
 
     if (isTRUE(mann_whitney_u)) {
-      wt <- suppressWarnings(stats::wilcox.test(g1, g2, alternative = alt_r, conf.int = TRUE, conf.level = m_ci_eff))
+      wt <- tryCatch(
+        suppressWarnings(stats::wilcox.test(g1, g2, alternative = alt_r, conf.int = TRUE, conf.level = m_ci_eff)),
+        error = function(e) suppressWarnings(stats::wilcox.test(g1, g2, alternative = alt_r, conf.int = FALSE))
+      )
       u_stat <- as.numeric(wt$statistic)
       # Kerby (2014) rank-biserial sign matching Classic jaspTTests (PR #392): (2*U)/(n1*n2) - 1
       r_rb <- (2.0 * u_stat) / (n1 * n2) - 1.0

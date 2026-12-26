@@ -189,24 +189,174 @@
   )
 }
 
+#' Scale-invariant standard deviation (immune to overflow/underflow at 1e±300).
+.safe_sd <- function(x) {
+  n <- length(x)
+  if (n < 2L) return(NA_real_)
+  m <- mean(x)
+  if (!is.finite(m)) return(NA_real_)
+  d <- x - m
+  mx <- max(abs(d))
+  if (!is.finite(mx)) return(NA_real_)
+  if (mx == 0) return(0.0)
+  mx * sqrt(sum((d / mx)^2) / (n - 1))
+}
+
+#' Scale-invariant Pearson correlation (immune to overflow/underflow at 1e±300).
+.safe_cor <- function(x, y) {
+  n <- length(x)
+  if (n < 2L || length(y) != n) return(NA_real_)
+  sx <- .safe_sd(x)
+  sy <- .safe_sd(y)
+  if (!is.finite(sx) || !is.finite(sy) || sx == 0 || sy == 0) return(NA_real_)
+  zx <- (x - mean(x)) / sx
+  zy <- (y - mean(y)) / sy
+  r <- sum(zx * zy) / (n - 1)
+  max(-1.0, min(1.0, as.numeric(r)))
+}
+
+#' Exact scale-invariant two-sample Student / Welch t-test using `s_max = max(abs(s1), abs(s2))`.
+#' Avoids `stats::t.test()` Welch `stderr^4` overflow on ~1e99 and underflow on ~1e-100,
+#' and handles essentially constant data cleanly without throwing an unhandled error.
+.two_sample_t_test <- function(g1, g2, var_equal = TRUE, alt_r = "two.sided", conf_level = 0.95) {
+  n1 <- as.numeric(length(g1))
+  n2 <- as.numeric(length(g2))
+  m1 <- mean(g1)
+  m2 <- mean(g2)
+  diff_m <- m1 - m2
+  s1 <- .safe_sd(g1)
+  s2 <- .safe_sd(g2)
+  s_max <- max(abs(s1), abs(s2))
+
+  if (!is.finite(s_max) || s_max == 0) {
+    return(list(
+      stat = NaN, df = if (isTRUE(var_equal)) n1 + n2 - 2 else NA_real_,
+      p = NaN, diff = diff_m, se = 0.0, conf_int = c(NA_real_, NA_real_),
+      sp = 0.0, s_welch = 0.0, s1 = s1, s2 = s2, zero_var = TRUE
+    ))
+  }
+
+  r1 <- s1 / s_max
+  r2 <- s2 / s_max
+  df_pool <- n1 + n2 - 2
+  sp_scaled <- sqrt(((n1 - 1) * r1 * r1 + (n2 - 1) * r2 * r2) / df_pool)
+  s_welch_scaled <- sqrt(0.5 * (r1 * r1 + r2 * r2))
+
+  if (isTRUE(var_equal)) {
+    df <- df_pool
+    se_scaled <- sp_scaled * sqrt(1 / n1 + 1 / n2)
+  } else {
+    w1 <- (r1 * r1) / n1
+    w2 <- (r2 * r2) / n2
+    w_sum <- w1 + w2
+    se_scaled <- sqrt(w_sum)
+    df <- (w_sum * w_sum) / ((w1 * w1) / (n1 - 1) + (w2 * w2) / (n2 - 1))
+  }
+  se <- s_max * se_scaled
+  scale_ref <- max(abs(m1), abs(m2))
+  if (!is.finite(se) || se == 0 || (scale_ref > 0 && se <= 10 * .Machine$double.eps * scale_ref)) {
+    return(list(
+      stat = NaN, df = as.numeric(df), p = NaN, diff = diff_m, se = as.numeric(se),
+      conf_int = c(NA_real_, NA_real_),
+      sp = s_max * sp_scaled, s_welch = s_max * s_welch_scaled, s1 = s1, s2 = s2, zero_var = TRUE
+    ))
+  }
+
+  t_stat <- (diff_m / s_max) / se_scaled
+  p_val <- switch(alt_r,
+    two.sided = 2 * stats::pt(-abs(t_stat), df = df),
+    less      = stats::pt(t_stat, df = df),
+    greater   = stats::pt(t_stat, df = df, lower.tail = FALSE)
+  )
+  ci <- if (identical(alt_r, "two.sided")) {
+    crit <- stats::qt(0.5 + 0.5 * conf_level, df = df)
+    c(diff_m - crit * se, diff_m + crit * se)
+  } else if (identical(alt_r, "less")) {
+    crit <- stats::qt(conf_level, df = df)
+    c(-Inf, diff_m + crit * se)
+  } else {
+    crit <- stats::qt(conf_level, df = df)
+    c(diff_m - crit * se, Inf)
+  }
+
+  list(
+    stat = as.numeric(t_stat), df = as.numeric(df), p = as.numeric(p_val),
+    diff = as.numeric(diff_m), se = as.numeric(se), conf_int = as.numeric(ci),
+    sp = s_max * sp_scaled, s_welch = s_max * s_welch_scaled,
+    s_max = s_max, sp_scaled = sp_scaled, s_welch_scaled = s_welch_scaled,
+    s1 = s1, s2 = s2, zero_var = FALSE
+  )
+}
+
+#' Exact scale-invariant one-sample / paired-difference Student t-test.
+.one_sample_t_test <- function(x, mu = 0, alt_r = "two.sided", conf_level = 0.95, scale_extra = 0) {
+  n <- as.numeric(length(x))
+  m <- mean(x)
+  diff_m <- m - mu
+  s <- .safe_sd(x)
+  se <- s / sqrt(n)
+  df <- n - 1
+  scale_ref <- max(abs(m), abs(mu), as.numeric(scale_extra))
+
+  if (!is.finite(s) || s == 0 || !is.finite(se) || se == 0 ||
+      (scale_ref > 0 && se <= 10 * .Machine$double.eps * scale_ref)) {
+    return(list(
+      stat = NaN, df = as.numeric(df), p = NaN, diff = as.numeric(diff_m),
+      se = as.numeric(se), sd = as.numeric(s), conf_int = c(NA_real_, NA_real_), zero_var = TRUE
+    ))
+  }
+
+  t_stat <- diff_m / se
+  p_val <- switch(alt_r,
+    two.sided = 2 * stats::pt(-abs(t_stat), df = df),
+    less      = stats::pt(t_stat, df = df),
+    greater   = stats::pt(t_stat, df = df, lower.tail = FALSE)
+  )
+  ci <- if (identical(alt_r, "two.sided")) {
+    crit <- stats::qt(0.5 + 0.5 * conf_level, df = df)
+    c(diff_m - crit * se, diff_m + crit * se)
+  } else if (identical(alt_r, "less")) {
+    crit <- stats::qt(conf_level, df = df)
+    c(-Inf, diff_m + crit * se)
+  } else {
+    crit <- stats::qt(conf_level, df = df)
+    c(diff_m - crit * se, Inf)
+  }
+
+  list(
+    stat = as.numeric(t_stat), df = as.numeric(df), p = as.numeric(p_val),
+    diff = as.numeric(diff_m), se = as.numeric(se), sd = as.numeric(s),
+    conf_int = as.numeric(ci), zero_var = FALSE
+  )
+}
+
 #' Exact Shapiro-Wilk wrapper (returns NA cleanly outside [3, 5000] or constant data).
 .shapiro_safe <- function(x) {
   x <- x[is.finite(x)]
-  if (length(x) >= 3L && length(x) <= 5000L && stats::sd(x) > 0) {
-    sw <- stats::shapiro.test(x)
+  s <- .safe_sd(x)
+  if (length(x) >= 3L && length(x) <= 5000L && is.finite(s) && s > 0) {
+    # Rescale so shapiro.test is invariant on ~1e99 / ~1e-100 data
+    xs <- (x - mean(x)) / s
+    sw <- stats::shapiro.test(xs)
     list(w = as.numeric(sw$statistic), p = as.numeric(sw$p.value))
   } else {
     list(w = NA_real_, p = NA_real_)
   }
 }
 
-#' Exact Brown-Forsythe (median) / Levene (mean) equality of variances F-test.
+#' Exact Brown-Forsythe (median) / Levene (mean) equality of variances F-test (scale-invariant).
 .levene_bf_test <- function(g1, g2, type = "brownForsythe") {
   n1 <- length(g1); n2 <- length(g2)
   center_fn <- if (identical(type, "levene")) mean else stats::median
   z1 <- abs(g1 - center_fn(g1))
   z2 <- abs(g2 - center_fn(g2))
-  fit <- stats::anova(stats::lm(c(z1, z2) ~ factor(c(rep(1L, n1), rep(2L, n2)))))
+  z <- c(z1, z2)
+  z_scale <- max(abs(z))
+  if (!is.finite(z_scale) || z_scale == 0) {
+    return(list(f = NaN, df1 = 1, df2 = as.numeric(n1 + n2 - 2L), p = NaN))
+  }
+  zs <- z / z_scale
+  fit <- stats::anova(stats::lm(zs ~ factor(c(rep(1L, n1), rep(2L, n2)))))
   list(
     f   = as.numeric(fit$`F value`[1L]),
     df1 = as.numeric(fit$Df[1L]),
@@ -220,7 +370,7 @@
   x <- x[is.finite(x)]
   n <- length(x)
   m <- if (n > 0L) mean(x) else NA_real_
-  s <- if (n > 1L) stats::sd(x) else NA_real_
+  s <- if (n > 1L) .safe_sd(x) else NA_real_
   se <- if (n > 1L) s / sqrt(n) else NA_real_
   tc <- if (n > 1L) stats::qt(0.5 + 0.5 * ci_level, df = n - 1L) else NA_real_
   tc_bar <- if (n > 1L) stats::qt(0.5 + 0.5 * bar_ci_level, df = n - 1L) else NA_real_
@@ -248,8 +398,8 @@
   # Morey (2008) correction factor for K = 2 conditions: sqrt(K / (K - 1)) = sqrt(2)
   corr <- sqrt(2.0)
   tc <- stats::qt(0.5 + 0.5 * ci_level, df = n - 1L)
-  se1 <- stats::sd(norm1) / sqrt(n) * corr
-  se2 <- stats::sd(norm2) / sqrt(n) * corr
+  se1 <- .safe_sd(norm1) / sqrt(n) * corr
+  se2 <- .safe_sd(norm2) / sqrt(n) * corr
   c(tc * se1, tc * se2)
 }
 

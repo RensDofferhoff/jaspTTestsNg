@@ -55,27 +55,33 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
     m_ci_eff <- if (is.null(mean_ci_level)) 0.95 else mean_ci_level
 
     if (isTRUE(student)) {
-      tt <- stats::t.test(x, alternative = alt_r, mu = test_value, conf.level = m_ci_eff)
-      df_s <- as.numeric(tt$parameter)
-      d <- (mean(x) - test_value) / stats::sd(x)
-      # Borenstein et al. (2009), Ch. 4, Eq. (4.28 with r = 0.5)
-      se_d <- sqrt((1 / n) + (d * d) / (2 * n))
-      es_ci <- if (!is.null(es_ci_level)) {
-        alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-        lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
-        if (identical(alt_r, "greater")) lims[2L] <- Inf
-        else if (identical(alt_r, "less")) lims[1L] <- -Inf
-        sort(lims)
+      tt <- .one_sample_t_test(x, mu = test_value, alt_r = alt_r, conf_level = m_ci_eff)
+      df_s <- tt$df
+      if (isTRUE(tt$zero_var)) {
+        d <- NA_real_
+        se_d <- NA_real_
+        es_ci <- c(NA_real_, NA_real_)
       } else {
-        c(NA_real_, NA_real_)
+        d <- tt$diff / tt$sd
+        # Borenstein et al. (2009), Ch. 4, Eq. (4.28 with r = 0.5)
+        se_d <- sqrt((1 / n) + (d * d) / (2 * n))
+        es_ci <- if (!is.null(es_ci_level) && is.finite(d)) {
+          alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
+          lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
+          if (identical(alt_r, "greater")) lims[2L] <- Inf
+          else if (identical(alt_r, "less")) lims[1L] <- -Inf
+          sort(lims)
+        } else {
+          c(NA_real_, NA_real_)
+        }
       }
 
       rows[[length(rows) + 1L]] <- list(
-        test = "Student", stat = as.numeric(tt$statistic), df = df_s,
-        p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
-        diff = as.numeric(tt$estimate) - test_value,
-        ci_lo = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[1L]) - test_value else NA_real_,
-        ci_hi = if (!is.null(mean_ci_level)) as.numeric(tt$conf.int[2L]) - test_value else NA_real_,
+        test = "Student", stat = tt$stat, df = df_s,
+        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
+        diff = tt$diff,
+        ci_lo = if (!is.null(mean_ci_level) && !isTRUE(tt$zero_var)) tt$conf_int[1L] else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level) && !isTRUE(tt$zero_var)) tt$conf_int[2L] else NA_real_,
         es = as.numeric(d), se_es = as.numeric(se_d),
         es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L]
       )
@@ -89,9 +95,14 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
       nz <- (x - test_value) != 0
       nd <- as.numeric(sum(nz))
       if (nd > 0) {
-        wt_nz <- suppressWarnings(stats::wilcox.test(
-          x[nz], alternative = alt_r, mu = test_value, conf.level = m_ci_eff, conf.int = TRUE
-        ))
+        wt_nz <- tryCatch(
+          suppressWarnings(stats::wilcox.test(
+            x[nz], alternative = alt_r, mu = test_value, conf.level = m_ci_eff, conf.int = TRUE
+          )),
+          error = function(e) suppressWarnings(stats::wilcox.test(
+            x[nz], alternative = alt_r, mu = test_value, conf.int = FALSE
+          ))
+        )
         v_stat <- as.numeric(wt_nz$statistic)
         p_val  <- as.numeric(wt_nz$p.value)
         hl_est <- if (!is.null(wt_nz$estimate)) as.numeric(wt_nz$estimate) - test_value else stats::median(x[nz]) - test_value

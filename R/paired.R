@@ -58,35 +58,48 @@ TTestPairedOptions <- jaspNg::jasp_options(
     rows <- list()
 
     if (isTRUE(student)) {
-      tt <- stats::t.test(c1, c2, paired = TRUE, conf.level = m_ci_eff, alternative = alt_r)
-      df_s <- as.numeric(tt$parameter)
-      t_stat <- as.numeric(tt$statistic)
-      sed <- stats::sd(diffs) / sqrt(n)
-      r_cor <- suppressWarnings(stats::cor(c1, c2))
-      d <- if (isTRUE(effect_size_correction)) {
-        sqrt(2 * (1 - r_cor) / n) * t_stat
+      tt <- .one_sample_t_test(
+        diffs, mu = 0, alt_r = alt_r, conf_level = m_ci_eff,
+        scale_extra = max(abs(mean(c1)), abs(mean(c2)))
+      )
+      df_s <- tt$df
+      t_stat <- tt$stat
+      sed <- tt$se
+      r_cor <- .safe_cor(c1, c2)
+      if (isTRUE(tt$zero_var)) {
+        d <- NA_real_
+        se_d <- NA_real_
+        es_ci <- c(NA_real_, NA_real_)
       } else {
-        mean(diffs) / stats::sd(diffs)
-      }
-      # Borenstein et al. (2009), Ch. 4, Eq. (4.28)
-      se_d <- sqrt(((1 / n) + (d * d) / (2 * n)) * (2 * (1 - r_cor)))
-      es_ci <- if (!is.null(es_ci_level)) {
-        alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-        lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
-        if (identical(alt_r, "greater")) lims[2L] <- Inf
-        else if (identical(alt_r, "less")) lims[1L] <- -Inf
-        sort(lims)
-      } else {
-        c(NA_real_, NA_real_)
+        d <- if (isTRUE(effect_size_correction)) {
+          if (is.finite(r_cor)) sqrt(2 * max(0, 1 - r_cor) / n) * t_stat else NA_real_
+        } else {
+          mean(diffs) / tt$sd
+        }
+        # Borenstein et al. (2009), Ch. 4, Eq. (4.28)
+        se_d <- if (is.finite(d) && is.finite(r_cor)) {
+          sqrt(((1 / n) + (d * d) / (2 * n)) * (2 * max(0, 1 - r_cor)))
+        } else {
+          NA_real_
+        }
+        es_ci <- if (!is.null(es_ci_level) && is.finite(d)) {
+          alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
+          lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
+          if (identical(alt_r, "greater")) lims[2L] <- Inf
+          else if (identical(alt_r, "less")) lims[1L] <- -Inf
+          sort(lims)
+        } else {
+          c(NA_real_, NA_real_)
+        }
       }
 
-      ci_lo <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "less")) -Inf else as.numeric(tt$conf.int[1L])
-      ci_hi <- if (is.null(mean_ci_level)) NA_real_ else if (identical(alt_r, "greater")) Inf else as.numeric(tt$conf.int[2L])
+      ci_lo <- if (is.null(mean_ci_level) || isTRUE(tt$zero_var)) NA_real_ else if (identical(alt_r, "less")) -Inf else tt$conf_int[1L]
+      ci_hi <- if (is.null(mean_ci_level) || isTRUE(tt$zero_var)) NA_real_ else if (identical(alt_r, "greater")) Inf else tt$conf_int[2L]
 
       rows[[length(rows) + 1L]] <- list(
         test = "Student", stat = t_stat, zstat = NA_real_, df = df_s,
-        p = as.numeric(tt$p.value), mpr = .vovk_sellke_mpr(as.numeric(tt$p.value)),
-        diff = as.numeric(tt$estimate), se = as.numeric(sed),
+        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
+        diff = tt$diff, se = as.numeric(sed),
         ci_lo = ci_lo, ci_hi = ci_hi,
         es = as.numeric(d), se_es = as.numeric(se_d),
         es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L]
@@ -102,9 +115,14 @@ TTestPairedOptions <- jaspNg::jasp_options(
       nz <- diffs != 0
       nd <- as.numeric(sum(nz))
       if (nd > 0) {
-        wt_nz <- suppressWarnings(stats::wilcox.test(
-          c1[nz], c2[nz], paired = TRUE, conf.level = m_ci_eff, conf.int = TRUE, alternative = alt_r
-        ))
+        wt_nz <- tryCatch(
+          suppressWarnings(stats::wilcox.test(
+            c1[nz], c2[nz], paired = TRUE, conf.level = m_ci_eff, conf.int = TRUE, alternative = alt_r
+          )),
+          error = function(e) suppressWarnings(stats::wilcox.test(
+            c1[nz], c2[nz], paired = TRUE, conf.int = FALSE, alternative = alt_r
+          ))
+        )
         w_stat <- as.numeric(wt_nz$statistic)
         p_val  <- as.numeric(wt_nz$p.value)
         hl_est <- if (!is.null(wt_nz$estimate)) as.numeric(wt_nz$estimate) else stats::median(diffs[nz])

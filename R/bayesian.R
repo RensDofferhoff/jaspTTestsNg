@@ -366,7 +366,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
         wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
-      t_val <- as.numeric(stats::t.test(sp$g1, sp$g2, var.equal = TRUE)$statistic)
+      t_val <- .two_sample_t_test(sp$g1, sp$g2, var_equal = TRUE)$stat
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = n2, independent = TRUE,
         alternative = opts$alternative,
@@ -573,7 +573,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
         wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
-      t_val <- as.numeric(stats::t.test(po$c1, po$c2, paired = TRUE)$statistic)
+      t_val <- .one_sample_t_test(po$diffs, mu = 0, scale_extra = max(abs(mean(po$c1)), abs(mean(po$c2))))$stat
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = 0, independent = FALSE,
         alternative = opts$alternative,
@@ -785,7 +785,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
         wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
-      t_val <- as.numeric(stats::t.test(shifted)$statistic)
+      t_val <- .one_sample_t_test(vo$x, mu = opts$test_value)$stat
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = 0, independent = FALSE,
         alternative = opts$alternative,

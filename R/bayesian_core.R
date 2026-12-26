@@ -150,6 +150,9 @@
                                          cauchy_loc = 0, cauchy_scale = sqrt(0.5),
                                          t_loc = 0, t_scale = sqrt(0.5), t_df = 1,
                                          norm_mean = 0, norm_sd = sqrt(0.5)) {
+  if (!is.finite(t_val)) {
+    return(list(bf10 = NA_real_, log_bf10 = NA_real_, error_pct = NA_real_, method = "non-finite-t"))
+  }
   one_sided <- .one_sided_code(alternative)
   if (identical(effect_size_standardized, "default")) {
     null_iv <- if (isFALSE(one_sided)) c(-Inf, Inf)
@@ -682,6 +685,9 @@
 
 .bf_robustness_step <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(t_val, n1, n2, independent, alternative) {
+    if (!is.finite(t_val)) {
+      return(list(rscale = numeric(0), log_bf10 = numeric(0), bf10 = numeric(0)))
+    }
     r_grid <- sort(unique(c(
       0.0005, seq(0.005, 1.5, length.out = 55L),
       sqrt(0.5), 1.0, sqrt(2.0)
@@ -715,7 +721,7 @@
     ns <- if (n_tot <= 100L) seq.int(2L, n_tot) else unique(as.integer(round(seq(2, n_tot, length.out = 100L))))
     log_bfs <- vapply(ns, function(k) {
       sub <- x[seq_len(k)]
-      s <- stats::sd(sub)
+      s <- .safe_sd(sub)
       if (!is.finite(s) || s == 0) return(0.0)
       tv <- mean(sub) / (s / sqrt(k))
       tryCatch(
@@ -746,8 +752,7 @@
       sub_y <- y[seq_len(k)]; sub_g <- g[seq_len(k)]
       a <- sub_y[sub_g == lvls[1L]]; b <- sub_y[sub_g == lvls[2L]]
       if (length(a) < 2L || length(b) < 2L) next
-      if (stats::sd(a) == 0 && stats::sd(b) == 0) next
-      tv <- tryCatch(as.numeric(stats::t.test(a, b, var.equal = TRUE)$statistic), error = function(e) NA_real_)
+      tv <- .two_sample_t_test(a, b, var_equal = TRUE)$stat
       if (!is.finite(tv)) next
       lbf <- tryCatch(
         .compute_bayesian_student_bf(
