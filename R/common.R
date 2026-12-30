@@ -1,5 +1,5 @@
 # Shared helpers for all 6 analyses in `jaspTTestsNg` (Classical + Bayesian).
-# Uses base R + `jaspNg` + `jaspGraphsNg` (+ `BayesFactor`/`logspline` in Bayesian core; zero `car`/`plyr`/`ggplot2`/`jaspBase`).
+# Uses base R + `jaspNg` + `jaspStatsNg` + `jaspGraphsNg` (+ `BayesFactor`/`logspline` in Bayesian core; zero `car`/`plyr`/`ggplot2`/`jaspBase`).
 
 .r_alt <- function(alt) {
   if (identical(alt, "greater")) "greater"
@@ -12,74 +12,7 @@
 }
 
 .vovk_sellke_mpr <- function(p) {
-  jaspBayesNg::jb_vovk_sellke_mpr(p)
-}
-
-#' Exact non-central t confidence limits (MBESS v4.6 M1/M2 method, matches Classic jaspTTests).
-.conf_limits_nct <- function(ncp, df, alpha_lower, alpha_upper, tol = 1e-9) {
-  if (!is.finite(ncp) || !is.finite(df) || df <= 0) {
-    return(c(NA_real_, NA_real_))
-  }
-  m1 <- tryCatch({
-    min_ncp <- min(-150, -5 * abs(ncp) - 20)
-    max_ncp <- max(150, 5 * abs(ncp) + 20)
-    fn_lo <- function(v) (stats::qt(alpha_lower, df = df, ncp = v, lower.tail = FALSE) - ncp)^2
-    fn_hi <- function(v) (stats::qt(alpha_upper, df = df, ncp = v, lower.tail = TRUE) - ncp)^2
-    lo <- if (alpha_lower == 0) -Inf else suppressWarnings(stats::optimize(fn_lo, c(min_ncp, max_ncp), tol = tol)$minimum)
-    hi <- if (alpha_upper == 0) Inf else suppressWarnings(stats::optimize(fn_hi, c(min_ncp, max_ncp), tol = tol)$minimum)
-    p_lo <- if (alpha_lower == 0) 0 else suppressWarnings(stats::pt(ncp, df = df, ncp = lo, lower.tail = FALSE))
-    p_hi <- if (alpha_upper == 0) 0 else suppressWarnings(stats::pt(ncp, df = df, ncp = hi, lower.tail = TRUE))
-    list(lo = lo, p_lo = p_lo, hi = hi, p_hi = p_hi)
-  }, error = function(e) NULL)
-
-  m2 <- tryCatch({
-    fn_lo <- function(v) (stats::qt(alpha_lower, df = df, ncp = v, lower.tail = FALSE) - ncp)^2
-    fn_hi <- function(v) (stats::qt(alpha_upper, df = df, ncp = v, lower.tail = TRUE) - ncp)^2
-    lo <- if (alpha_lower == 0) -Inf else suppressWarnings(stats::nlm(fn_lo, p = ncp)$estimate)
-    hi <- if (alpha_upper == 0) Inf else suppressWarnings(stats::nlm(fn_hi, p = ncp)$estimate)
-    p_lo <- if (alpha_lower == 0) 0 else suppressWarnings(stats::pt(ncp, df = df, ncp = lo, lower.tail = FALSE))
-    p_hi <- if (alpha_upper == 0) 0 else suppressWarnings(stats::pt(ncp, df = df, ncp = hi, lower.tail = TRUE))
-    list(lo = lo, p_lo = p_lo, hi = hi, p_hi = p_hi)
-  }, error = function(e) NULL)
-
-  pick <- function(val1, err1, val2, err2) {
-    ok1 <- !is.null(val1) && is.finite(err1)
-    ok2 <- !is.null(val2) && is.finite(err2)
-    if (ok1 && ok2) if (err1 <= err2) val1 else val2
-    else if (ok1) val1
-    else if (ok2) val2
-    else NA_real_
-  }
-
-  lo <- pick(
-    if (!is.null(m1)) m1$lo else NULL,
-    if (!is.null(m1)) (m1$p_lo - alpha_lower)^2 else Inf,
-    if (!is.null(m2)) m2$lo else NULL,
-    if (!is.null(m2)) (m2$p_lo - alpha_lower)^2 else Inf
-  )
-  hi <- pick(
-    if (!is.null(m1)) m1$hi else NULL,
-    if (!is.null(m1)) (m1$p_hi - alpha_upper)^2 else Inf,
-    if (!is.null(m2)) m2$hi else NULL,
-    if (!is.null(m2)) (m2$p_hi - alpha_upper)^2 else Inf
-  )
-  c(as.numeric(lo), as.numeric(hi))
-}
-
-#' Exact Fisher-z CI for rank-biserial correlation (matches Classic jaspTTests).
-.rank_biserial_ci <- function(r_rb, se_z, ci_level, alt_r) {
-  if (!is.finite(r_rb) || !is.finite(se_z)) return(c(NA_real_, NA_real_))
-  z_r <- suppressWarnings(atanh(r_rb))
-  if (identical(alt_r, "two.sided")) {
-    sort(c(
-      tanh(z_r + stats::qnorm((1 - ci_level) / 2) * se_z),
-      tanh(z_r + stats::qnorm((1 + ci_level) / 2) * se_z)
-    ))
-  } else if (identical(alt_r, "less")) {
-    sort(c(-Inf, tanh(z_r + stats::qnorm(ci_level) * se_z)))
-  } else {
-    sort(c(tanh(z_r + stats::qnorm(1 - ci_level) * se_z), Inf))
-  }
+  jaspStatsNg::js_vovk_sellke_mpr(p)
 }
 
 #' Exact one-sample Z-test (matches Classic `alexanderZTest.R`).
@@ -90,19 +23,11 @@
   if (!is.finite(sigma) || sigma <= 0) {
     jaspNg::jasp_validation_error("Z-test standard deviation must be positive.")
   }
-  xbar <- mean(x)
+  xbar <- jaspStatsNg::js_safe_mean(x)
   est <- xbar - mu
   d <- est / sigma
   z <- sqrt(n) * d
   se_mean <- sigma / sqrt(n)
-
-  ci_from_z <- function(z_val, ci_lvl, sd_err) {
-    alpha <- if (identical(alt_r, "two.sided")) (1 - ci_lvl) / 2 else 1 - ci_lvl
-    dev <- stats::qnorm(1 - alpha)
-    if (identical(alt_r, "two.sided")) c(sd_err * z_val - sd_err * dev, sd_err * z_val + sd_err * dev)
-    else if (identical(alt_r, "greater")) c(sd_err * z_val - sd_err * dev, Inf)
-    else c(-Inf, sd_err * z_val + sd_err * dev)
-  }
 
   p_val <- switch(alt_r,
     two.sided = 2 * stats::pnorm(-abs(z)),
@@ -114,37 +39,11 @@
     stat = as.numeric(z),
     p = as.numeric(p_val),
     estimate = as.numeric(est),
-    conf_int = ci_from_z(z, ci_mean, se_mean),
+    conf_int = jaspStatsNg::js_z_ci(est, se_mean, ci_level = ci_mean, alternative = alt_r),
     d = as.numeric(d),
     se_es = sqrt(1 / n + (d * d) / (2 * n)),
-    es_ci = ci_from_z(z, ci_es, 1 / sqrt(n))
+    es_ci = jaspStatsNg::js_z_ci(d, 1 / sqrt(n), ci_level = ci_es, alternative = alt_r)
   )
-}
-
-#' Scale-invariant standard deviation (immune to overflow/underflow at 1e±300).
-.safe_sd <- function(x) {
-  n <- length(x)
-  if (n < 2L) return(NA_real_)
-  m <- mean(x)
-  if (!is.finite(m)) return(NA_real_)
-  d <- x - m
-  mx <- max(abs(d))
-  if (!is.finite(mx)) return(NA_real_)
-  if (mx == 0) return(0.0)
-  mx * sqrt(sum((d / mx)^2) / (n - 1))
-}
-
-#' Scale-invariant Pearson correlation (immune to overflow/underflow at 1e±300).
-.safe_cor <- function(x, y) {
-  n <- length(x)
-  if (n < 2L || length(y) != n) return(NA_real_)
-  sx <- .safe_sd(x)
-  sy <- .safe_sd(y)
-  if (!is.finite(sx) || !is.finite(sy) || sx == 0 || sy == 0) return(NA_real_)
-  zx <- (x - mean(x)) / sx
-  zy <- (y - mean(y)) / sy
-  r <- sum(zx * zy) / (n - 1)
-  max(-1.0, min(1.0, as.numeric(r)))
 }
 
 #' Exact scale-invariant two-sample Student / Welch t-test using `s_max = max(abs(s1), abs(s2))`.
@@ -153,11 +52,11 @@
 .two_sample_t_test <- function(g1, g2, var_equal = TRUE, alt_r = "two.sided", conf_level = 0.95) {
   n1 <- as.numeric(length(g1))
   n2 <- as.numeric(length(g2))
-  m1 <- mean(g1)
-  m2 <- mean(g2)
+  ms1 <- jaspStatsNg::js_safe_mean_and_std(g1)
+  ms2 <- jaspStatsNg::js_safe_mean_and_std(g2)
+  m1 <- ms1$mean; m2 <- ms2$mean
   diff_m <- m1 - m2
-  s1 <- .safe_sd(g1)
-  s2 <- .safe_sd(g2)
+  s1 <- ms1$sd; s2 <- ms2$sd
   s_max <- max(abs(s1), abs(s2))
 
   if (!is.finite(s_max) || s_max == 0) {
@@ -200,16 +99,7 @@
     less      = stats::pt(t_stat, df = df),
     greater   = stats::pt(t_stat, df = df, lower.tail = FALSE)
   )
-  ci <- if (identical(alt_r, "two.sided")) {
-    crit <- stats::qt(0.5 + 0.5 * conf_level, df = df)
-    c(diff_m - crit * se, diff_m + crit * se)
-  } else if (identical(alt_r, "less")) {
-    crit <- stats::qt(conf_level, df = df)
-    c(-Inf, diff_m + crit * se)
-  } else {
-    crit <- stats::qt(conf_level, df = df)
-    c(diff_m - crit * se, Inf)
-  }
+  ci <- jaspStatsNg::js_t_ci(diff_m, se, df, ci_level = conf_level, alternative = alt_r)
 
   list(
     stat = as.numeric(t_stat), df = as.numeric(df), p = as.numeric(p_val),
@@ -223,9 +113,10 @@
 #' Exact scale-invariant one-sample / paired-difference Student t-test.
 .one_sample_t_test <- function(x, mu = 0, alt_r = "two.sided", conf_level = 0.95, scale_extra = 0) {
   n <- as.numeric(length(x))
-  m <- mean(x)
+  ms <- jaspStatsNg::js_safe_mean_and_std(x)
+  m <- ms$mean
   diff_m <- m - mu
-  s <- .safe_sd(x)
+  s <- ms$sd
   se <- s / sqrt(n)
   df <- n - 1
   scale_ref <- max(abs(m), abs(mu), as.numeric(scale_extra))
@@ -244,16 +135,7 @@
     less      = stats::pt(t_stat, df = df),
     greater   = stats::pt(t_stat, df = df, lower.tail = FALSE)
   )
-  ci <- if (identical(alt_r, "two.sided")) {
-    crit <- stats::qt(0.5 + 0.5 * conf_level, df = df)
-    c(diff_m - crit * se, diff_m + crit * se)
-  } else if (identical(alt_r, "less")) {
-    crit <- stats::qt(conf_level, df = df)
-    c(-Inf, diff_m + crit * se)
-  } else {
-    crit <- stats::qt(conf_level, df = df)
-    c(diff_m - crit * se, Inf)
-  }
+  ci <- jaspStatsNg::js_t_ci(diff_m, se, df, ci_level = conf_level, alternative = alt_r)
 
   list(
     stat = as.numeric(t_stat), df = as.numeric(df), p = as.numeric(p_val),
@@ -262,83 +144,26 @@
   )
 }
 
-#' Exact Shapiro-Wilk wrapper (returns NA cleanly outside [3, 5000] or constant data).
-.shapiro_safe <- function(x) {
-  x <- x[is.finite(x)]
-  s <- .safe_sd(x)
-  if (length(x) >= 3L && length(x) <= 5000L && is.finite(s) && s > 0) {
-    # Rescale so shapiro.test is invariant on ~1e99 / ~1e-100 data
-    xs <- (x - mean(x)) / s
-    sw <- stats::shapiro.test(xs)
-    list(w = as.numeric(sw$statistic), p = as.numeric(sw$p.value))
-  } else {
-    list(w = NA_real_, p = NA_real_)
-  }
-}
-
-#' Exact Brown-Forsythe (median) / Levene (mean) equality of variances F-test (scale-invariant).
-.levene_bf_test <- function(g1, g2, type = "brownForsythe") {
-  n1 <- length(g1); n2 <- length(g2)
-  center_fn <- if (identical(type, "levene")) mean else stats::median
-  z1 <- abs(g1 - center_fn(g1))
-  z2 <- abs(g2 - center_fn(g2))
-  z <- c(z1, z2)
-  z_scale <- max(abs(z))
-  if (!is.finite(z_scale) || z_scale == 0) {
-    return(list(f = NaN, df1 = 1, df2 = as.numeric(n1 + n2 - 2L), p = NaN))
-  }
-  zs <- z / z_scale
-  fit <- stats::anova(stats::lm(zs ~ factor(c(rep(1L, n1), rep(2L, n2)))))
-  list(
-    f   = as.numeric(fit$`F value`[1L]),
-    df1 = as.numeric(fit$Df[1L]),
-    df2 = as.numeric(fit$Df[2L]),
-    p   = as.numeric(fit$`Pr(>F)`[1L])
-  )
-}
-
 #' Descriptives summary for a single numeric vector (with t-based CI / credible interval).
 .vec_descriptives <- function(x, ci_level = 0.95, bar_ci_level = 0.95) {
-  x <- x[is.finite(x)]
-  n <- length(x)
-  m <- if (n > 0L) mean(x) else NA_real_
-  s <- if (n > 1L) .safe_sd(x) else NA_real_
+  ms <- jaspStatsNg::js_safe_mean_and_std(x)
+  n <- ms$n
+  m <- ms$mean
+  s <- ms$sd
   se <- if (n > 1L) s / sqrt(n) else NA_real_
-  tc <- if (n > 1L) stats::qt(0.5 + 0.5 * ci_level, df = n - 1L) else NA_real_
-  tc_bar <- if (n > 1L) stats::qt(0.5 + 0.5 * bar_ci_level, df = n - 1L) else NA_real_
+  ci <- if (n > 1L) jaspStatsNg::js_t_ci(m, se, df = n - 1L, ci_level = ci_level) else c(NA_real_, NA_real_)
+  bar_ci <- if (n > 1L) jaspStatsNg::js_t_ci(m, se, df = n - 1L, ci_level = bar_ci_level) else c(NA_real_, NA_real_)
   list(
     n = n,
     mean = m,
     sd = s,
     se = se,
     cv = if (is.finite(m) && m != 0 && is.finite(s)) s / abs(m) else NA_real_,
-    ci_lo = if (is.finite(tc)) m - tc * se else NA_real_,
-    ci_hi = if (is.finite(tc)) m + tc * se else NA_real_,
-    bar_ci_lo = if (is.finite(tc_bar)) m - tc_bar * se else NA_real_,
-    bar_ci_hi = if (is.finite(tc_bar)) m + tc_bar * se else NA_real_
+    ci_lo = ci[1L],
+    ci_hi = ci[2L],
+    bar_ci_lo = bar_ci[1L],
+    bar_ci_hi = bar_ci[2L]
   )
-}
-
-#' Morey (2008) within-subject normalized SE for two paired conditions.
-.morey_paired_se <- function(c1, c2) {
-  n <- length(c1)
-  if (n < 2L) return(c(NA_real_, NA_real_))
-  subj_means <- 0.5 * (c1 + c2)
-  grand_mean <- mean(subj_means)
-  norm1 <- c1 - subj_means + grand_mean
-  norm2 <- c2 - subj_means + grand_mean
-  # Morey (2008) correction factor for K = 2 conditions: sqrt(K / (K - 1)) = sqrt(2)
-  corr <- sqrt(2.0)
-  c(.safe_sd(norm1) / sqrt(n) * corr, .safe_sd(norm2) / sqrt(n) * corr)
-}
-
-#' Morey (2008) within-subject normalized CI half-width for two paired conditions.
-.morey_paired_ci <- function(c1, c2, ci_level = 0.95) {
-  n <- length(c1)
-  if (n < 2L) return(c(NA_real_, NA_real_))
-  se <- .morey_paired_se(c1, c2)
-  tc <- stats::qt(0.5 + 0.5 * ci_level, df = n - 1L)
-  tc * se
 }
 
 #' Format Bayesian BF column label matching Classic jaspTTests.

@@ -66,11 +66,13 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
         # Borenstein et al. (2009), Ch. 4, Eq. (4.28 with r = 0.5)
         se_d <- sqrt((1 / n) + (d * d) / (2 * n))
         es_ci <- if (!is.null(es_ci_level) && is.finite(d)) {
-          alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-          lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
-          if (identical(alt_r, "greater")) lims[2L] <- Inf
-          else if (identical(alt_r, "less")) lims[1L] <- -Inf
-          sort(lims)
+          jaspStatsNg::js_noncentral_t_ci_for_d(
+            t_stat       = d * sqrt(n),
+            df           = df_s,
+            scale_factor = 1 / sqrt(n),
+            ci_level     = es_ci_level,
+            alternative  = alt_r
+          )
         } else {
           c(NA_real_, NA_real_)
         }
@@ -112,7 +114,7 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
         d <- (v_stat / maxw) * 2 - 1
         w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
         mr_se <- sqrt(w_se^2 * 4 / (maxw^2))
-        es_ci <- if (!is.null(es_ci_level)) .rank_biserial_ci(d, mr_se, es_ci_level, alt_r) else c(NA_real_, NA_real_)
+        es_ci <- if (!is.null(es_ci_level)) jaspStatsNg::js_rank_biserial_ci(d, mr_se, ci_level = es_ci_level, alternative = alt_r) else c(NA_real_, NA_real_)
         if (all(is.finite(es_ci)) && es_ci[1L] == es_ci[2L]) es_ci <- c(NA_real_, NA_real_)
       } else {
         v_stat <- 0.0
@@ -324,8 +326,8 @@ TTestOneSample <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$normality_test)) {
-      sw <- .shapiro_safe(vo$x)
-      norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = sw$w, p = sw$p)
+      sw <- jaspStatsNg::js_shapiro_safe(vo$x)
+      norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = sw$statistic, p = sw$p.value)
     }
     if (isTRUE(opts$descriptives)) {
       d <- desc_d

@@ -487,11 +487,7 @@
       rb_log_d0 = rb_log_d0, rb_p_le0 = rb_p_le0, rb_p_gt0 = rb_p_gt0
     )
   }
-  if (!is.null(seed)) {
-    jaspNg::jasp_with_seed(seed, run_call())
-  } else {
-    run_call()
-  }
+  jaspNg::jasp_with_optional_seed(!is.null(seed), seed, run_call())
 }
 
 .rank_sum_gibbs_step <- jaspNg::jasp_step(cache = "always") %jasp%
@@ -571,11 +567,7 @@
       rb_log_d0 = rb_log_d0, rb_p_le0 = rb_p_le0, rb_p_gt0 = rb_p_gt0
     )
   }
-  if (!is.null(seed)) {
-    jaspNg::jasp_with_seed(seed, run_call())
-  } else {
-    run_call()
-  }
+  jaspNg::jasp_with_optional_seed(!is.null(seed), seed, run_call())
 }
 
 .sign_rank_gibbs_step <- jaspNg::jasp_step(cache = "always") %jasp%
@@ -721,7 +713,7 @@
     ns <- if (n_tot <= 100L) seq.int(2L, n_tot) else unique(as.integer(round(seq(2, n_tot, length.out = 100L))))
     log_bfs <- vapply(ns, function(k) {
       sub <- x[seq_len(k)]
-      s <- .safe_sd(sub)
+      s <- jaspStatsNg::js_safe_std(sub)
       if (!is.finite(s) || s == 0) return(0.0)
       tv <- mean(sub) / (s / sqrt(k))
       tryCatch(

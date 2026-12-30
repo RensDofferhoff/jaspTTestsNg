@@ -649,7 +649,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
 
     d1 <- .vec_descriptives(e$po$c1, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
     d2 <- .vec_descriptives(e$po$c2, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
-    mhw <- .morey_paired_ci(e$po$c1, e$po$c2, ci_level = desc_ci_lvl)
+    mhw <- jaspStatsNg::js_morey_ci(cbind(e$po$c1, e$po$c2), ci_level = desc_ci_lvl)
     groups <- c(e$lbl1, e$lbl2)
     means <- c(d1$mean, d2$mean)
 

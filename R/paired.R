@@ -65,7 +65,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
       df_s <- tt$df
       t_stat <- tt$stat
       sed <- tt$se
-      r_cor <- .safe_cor(c1, c2)
+      r_cor <- jaspStatsNg::js_safe_cor(c1, c2, method = "pearson")
       if (isTRUE(tt$zero_var)) {
         d <- NA_real_
         se_d <- NA_real_
@@ -83,11 +83,13 @@ TTestPairedOptions <- jaspNg::jasp_options(
           NA_real_
         }
         es_ci <- if (!is.null(es_ci_level) && is.finite(d)) {
-          alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-          lims <- .conf_limits_nct(ncp = d * sqrt(n), df = df_s, alpha_lower = alpha, alpha_upper = alpha) / sqrt(n)
-          if (identical(alt_r, "greater")) lims[2L] <- Inf
-          else if (identical(alt_r, "less")) lims[1L] <- -Inf
-          sort(lims)
+          jaspStatsNg::js_noncentral_t_ci_for_d(
+            t_stat       = d * sqrt(n),
+            df           = df_s,
+            scale_factor = 1 / sqrt(n),
+            ci_level     = es_ci_level,
+            alternative  = alt_r
+          )
         } else {
           c(NA_real_, NA_real_)
         }
@@ -133,7 +135,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
         zstat <- (w_stat - (nd * (nd + 1)) / 4) / sqrt(((nd * (nd + 1)) * (2 * nd + 1)) / 24)
         w_se <- sqrt((nd * (nd + 1) * (2 * nd + 1)) / 6) / 2
         mr_se <- sqrt(w_se^2 * 4 / (maxw^2))
-        es_ci <- if (!is.null(es_ci_level)) .rank_biserial_ci(d, mr_se, es_ci_level, alt_r) else c(NA_real_, NA_real_)
+        es_ci <- if (!is.null(es_ci_level)) jaspStatsNg::js_rank_biserial_ci(d, mr_se, ci_level = es_ci_level, alternative = alt_r) else c(NA_real_, NA_real_)
       } else {
         w_stat <- 0.0
         p_val  <- 1.0
@@ -360,9 +362,9 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$normality_test)) {
-      sw <- .shapiro_safe(po$diffs)
+      sw <- jaspStatsNg::js_shapiro_safe(po$diffs)
       norm_rows[[length(norm_rows) + 1L]] <- list(
-        v1 = lbl1, v2 = lbl2, w = sw$w, p = sw$p
+        v1 = lbl1, v2 = lbl2, w = sw$statistic, p = sw$p.value
       )
     }
 
@@ -428,7 +430,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$descriptives_plot)) {
-      morey_hw <- .morey_paired_ci(entry$po$c1, entry$po$c2, ci_level = desc_ci_lvl)
+      morey_hw <- jaspStatsNg::js_morey_ci(cbind(entry$po$c1, entry$po$c2), ci_level = desc_ci_lvl)
       spec <- jaspGraphsNg::jg_descriptives_interval(
         groups = groups, estimates = means,
         ci_lower = means - morey_hw,
@@ -441,7 +443,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$bar_plot)) {
-      morey_se <- .morey_paired_se(entry$po$c1, entry$po$c2)
+      morey_se <- jaspStatsNg::js_morey_se(cbind(entry$po$c1, entry$po$c2))
       spec <- jaspGraphsNg::jg_pair_bar(
         label1      = entry$lbl1,
         label2      = entry$lbl2,

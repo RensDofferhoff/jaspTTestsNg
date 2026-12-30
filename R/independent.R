@@ -61,7 +61,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
 
   m1 <- mean(g1); m2 <- mean(g2)
   resid <- ifelse(g == lvls[1L], y - m1, y - m2)
-  sd_r <- .safe_sd(resid)
+  sd_r <- jaspStatsNg::js_safe_std(resid)
   std_resid <- if (is.finite(sd_r) && sd_r > 0) resid / sd_r else resid
 
   list(
@@ -84,7 +84,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     n1 <- as.numeric(length(g1))
     n2 <- as.numeric(length(g2))
     m1 <- mean(g1); m2 <- mean(g2)
-    s1 <- .safe_sd(g1); s2 <- .safe_sd(g2)
+    s1 <- jaspStatsNg::js_safe_std(g1); s2 <- jaspStatsNg::js_safe_std(g2)
     s_max <- max(abs(s1), abs(s2))
     r1 <- if (is.finite(s_max) && s_max > 0) s1 / s_max else 0.0
     r2 <- if (is.finite(s_max) && s_max > 0) s2 / s_max else 0.0
@@ -94,7 +94,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     a_df <- n1 + n2 - 2
     sp_scaled <- sqrt(((n1 - 1) * r1 * r1 + (n2 - 1) * r2 * r2) / a_df)
     s_welch_scaled <- sqrt(0.5 * (r1 * r1 + r2 * r2))
-    j_hedges <- exp(lgamma(a_df / 2) - (log(sqrt(a_df / 2)) + lgamma((a_df - 1) / 2)))
+    j_hedges <- jaspStatsNg::js_hedges_j(a_df)
 
     calc_es <- function(df_test, is_welch = FALSE) {
       if (is.null(effect_size_type)) {
@@ -126,16 +126,13 @@ TTestIndependentOptions <- jaspNg::jasp_options(
       }
       es_ci <- c(NA_real_, NA_real_)
       if (!is.null(es_ci_level) && is.finite(d) && is.finite(df_es) && df_es > 0) {
-        alpha <- if (identical(alt_r, "two.sided")) 1 - (es_ci_level + 1) / 2 else 1 - es_ci_level
-        lims <- .conf_limits_nct(
-          ncp = d * sqrt((n1 * n2) / (n1 + n2)),
-          df = df_es,
-          alpha_lower = alpha,
-          alpha_upper = alpha
-        ) * sqrt((n1 + n2) / (n1 * n2))
-        if (identical(alt_r, "greater")) lims[2L] <- Inf
-        else if (identical(alt_r, "less")) lims[1L] <- -Inf
-        es_ci <- sort(lims)
+        es_ci <- jaspStatsNg::js_noncentral_t_ci_for_d(
+          t_stat       = d * sqrt((n1 * n2) / (n1 + n2)),
+          df           = df_es,
+          scale_factor = sqrt((n1 + n2) / (n1 * n2)),
+          ci_level     = es_ci_level,
+          alternative  = alt_r
+        )
       }
       list(es = as.numeric(d), se_es = as.numeric(se_d), es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L])
     }
@@ -180,7 +177,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
       r_rb <- (2.0 * u_stat) / (n1 * n2) - 1.0
       w_se <- sqrt((n1 * n2 * (n1 + n2 + 1)) / 12)
       rank_bis_se <- sqrt(4 * (1 / (n1 * n2)^2) * w_se^2)
-      es_ci <- if (!is.null(es_ci_level)) .rank_biserial_ci(r_rb, rank_bis_se, es_ci_level, alt_r) else c(NA_real_, NA_real_)
+      es_ci <- if (!is.null(es_ci_level)) jaspStatsNg::js_rank_biserial_ci(r_rb, rank_bis_se, ci_level = es_ci_level, alternative = alt_r) else c(NA_real_, NA_real_)
       rows[[length(rows) + 1L]] <- list(
         test = "Mann-Whitney", stat = u_stat, df = NA_real_,
         p = as.numeric(wt$p.value), mpr = .vovk_sellke_mpr(as.numeric(wt$p.value)),
@@ -396,12 +393,15 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
     }
     if (isTRUE(opts$normality_test)) {
       # Classic jaspTTests runs Shapiro-Wilk on group-centered residuals (1 row per variable)
-      sw <- .shapiro_safe(split_obj$residuals)
-      norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = sw$w, p = sw$p)
+      sw <- jaspStatsNg::js_shapiro_safe(split_obj$residuals)
+      norm_rows[[length(norm_rows) + 1L]] <- list(var = dep_lbl, w = sw$statistic, p = sw$p.value)
     }
     if (isTRUE(opts$equality_of_variances_test)) {
-      lv <- .levene_bf_test(split_obj$g1, split_obj$g2, type = opts$equality_of_variances_test_type)
-      var_rows[[length(var_rows) + 1L]] <- list(var = dep_lbl, f = lv$f, df1 = lv$df1, df2 = lv$df2, p = lv$p)
+      lv <- jaspStatsNg::js_levene_test(
+        split_obj$y, split_obj$g,
+        center = if (identical(opts$equality_of_variances_test_type, "levene")) "mean" else "median"
+      )
+      var_rows[[length(var_rows) + 1L]] <- list(var = dep_lbl, f = lv$statistic, df1 = lv$df1, df2 = lv$df2, p = lv$p.value)
     }
 
     pb$advance(1, sprintf("Finished %s", dep_lbl))
