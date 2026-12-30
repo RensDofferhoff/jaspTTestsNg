@@ -577,4 +577,67 @@ test_that("Layer 7: declarative column constraints check observed factor levels 
   expect_s3_class(err_pair, "jasp_validation_error")
   expect_identical(err_pair$option_errors[[1L]]$option, "pairs")
   expect_identical(err_pair$option_errors[[1L]]$code, "min_numeric_levels")
+
+  # Constant column inside Bayesian paired -> option == "pairs" via opt_pairs()
+  err_bpair <- tryCatch(
+    {
+      jaspNg::jasp_run_analysis(
+        jaspTTestsNg::TTestBayesianPairedSamples, ds,
+        list(pairs = list(c("y", "y_con")))
+      )
+      NULL
+    },
+    jasp_validation_error = function(e) e
+  )
+  expect_s3_class(err_bpair, "jasp_validation_error")
+  expect_identical(err_bpair$option_errors[[1L]]$option, "pairs")
+  expect_identical(err_bpair$option_errors[[1L]]$code, "min_numeric_levels")
+})
+
+test_that("Consolidated jaspNg/jaspGraphsNg APIs: opt_ci, opt_pairs QML envelope, and jg_pair_bar parity", {
+  set.seed(101)
+  df <- data.frame(
+    a = c(10.2, 11.5, 9.8, 12.1, 10.9, 13.0, 11.2, 10.4, 12.6, 11.8),
+    b = c(8.9,  10.1, 9.2, 10.8,  9.7, 11.4, 10.0,  9.1, 11.2, 10.3)
+  )
+
+  # opt_ci() accepts 0.90, 90, "90%", and list(value = 90) identically
+  ci_inputs <- list(0.90, 90, "90%", list(value = 90))
+  lo_vals <- vapply(ci_inputs, function(lv) {
+    r <- jaspNg::jasp_test_run(
+      jaspTTestsNg::TTestOneSample, df,
+      list(dependent = list("a"), student = TRUE, meanDifference = TRUE,
+           meanDifferenceCi = TRUE, meanDifferenceCiLevel = lv)
+    )
+    jaspNg::expect_valid_document(r$document)
+    as.numeric(r$table("ttest_main")$rows[[1L]]$ci_lo)
+  }, numeric(1L))
+  expect_equal(lo_vals, rep(lo_vals[[1L]], length(ci_inputs)), tolerance = 1e-12)
+
+  # opt_pairs() unwraps QML {value, types} envelopes and jg_pair_bar emits valid VL6 bar plots (SE & CI)
+  pairs_qml <- list(value = list(list("a", "b")), types = list(list("scale", "scale")))
+  r_ci <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestPairedSamples, df,
+    list(pairs = pairs_qml, student = TRUE, barPlot = TRUE,
+         barPlotErrorType = "ci", barPlotCiLevel = "95%")
+  )
+  r_se <- jaspNg::jasp_test_run(
+    jaspTTestsNg::TTestPairedSamples, df,
+    list(pairs = pairs_qml, student = TRUE, barPlot = TRUE,
+         barPlotErrorType = "se")
+  )
+  jaspNg::expect_valid_document(r_ci$document)
+  jaspNg::expect_valid_document(r_se$document)
+  bp_ci <- Filter(function(n) identical(n$type, "plot") && grepl("^plots/bar/", n$id), r_ci$document$nodes)[[1L]]
+  bp_se <- Filter(function(n) identical(n$type, "plot") && grepl("^plots/bar/", n$id), r_se$document$nodes)[[1L]]
+  expect_true(grepl("95% CI", jsonlite::toJSON(bp_ci$spec, auto_unbox = TRUE), fixed = TRUE))
+  expect_true(grepl("SE", jsonlite::toJSON(bp_se$spec, auto_unbox = TRUE), fixed = TRUE))
+
+  # Verify Morey (2008) within-subject SE matches exact formula
+  s_mean <- 0.5 * (df$a + df$b)
+  g_mean <- mean(s_mean)
+  se_expected <- sqrt(2) * stats::sd(df$a - s_mean + g_mean) / sqrt(nrow(df))
+  bar_vals <- bp_se$spec$layer[[1L]]$data$values
+  expect_equal(as.numeric(bar_vals$ci_hi[1L]) - as.numeric(bar_vals$estimate[1L]), se_expected, tolerance = 1e-10)
+  expect_equal(as.numeric(bar_vals$estimate[1L]) - as.numeric(bar_vals$ci_lo[1L]), se_expected, tolerance = 1e-10)
 })

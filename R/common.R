@@ -1,11 +1,6 @@
 # Shared helpers for all 6 analyses in `jaspTTestsNg` (Classical + Bayesian).
 # Uses base R + `jaspNg` + `jaspGraphsNg` (+ `BayesFactor`/`logspline` in Bayesian core; zero `car`/`plyr`/`ggplot2`/`jaspBase`).
 
-.norm_ci <- function(v) {
-  v <- as.numeric(v)[1L]
-  if (is.finite(v) && v > 1.0 && v < 100.0) v / 100.0 else v
-}
-
 .r_alt <- function(alt) {
   if (identical(alt, "greater")) "greater"
   else if (identical(alt, "less")) "less"
@@ -13,74 +8,11 @@
 }
 
 .jg_hyp <- function(alt) {
-  if (identical(alt, "greater")) "greater"
-  else if (identical(alt, "less")) "less"
-  else "two-sided"
+  jaspBayesNg::jb_normalize_hypothesis(alt)
 }
 
 .vovk_sellke_mpr <- function(p) {
   jaspBayesNg::jb_vovk_sellke_mpr(p)
-}
-
-#' Normalize `pairs` option from QML (`{types, value}`), JSON list-of-lists, or 2-col matrix.
-.parse_pairs <- function(raw_pairs) {
-  if (is.null(raw_pairs) || length(raw_pairs) == 0L) return(list())
-  if (is.list(raw_pairs) && !is.null(names(raw_pairs)) && "value" %in% names(raw_pairs)) {
-    raw_pairs <- raw_pairs$value
-  }
-  out <- list()
-  if (is.matrix(raw_pairs)) {
-    if (ncol(raw_pairs) < 2L) return(list())
-    for (r in seq_len(nrow(raw_pairs))) {
-      v1 <- as.character(raw_pairs[r, 1L])
-      v2 <- as.character(raw_pairs[r, 2L])
-      if (!is.na(v1) && !is.na(v2) && nzchar(v1) && nzchar(v2)) {
-        out[[length(out) + 1L]] <- c(v1, v2)
-      }
-    }
-    return(out)
-  }
-  if (is.list(raw_pairs)) {
-    for (el in raw_pairs) {
-      if (is.list(el) && !is.null(names(el)) && "value" %in% names(el)) el <- el$value
-      vec <- as.character(unlist(el, use.names = FALSE))
-      if (length(vec) >= 2L && !is.na(vec[1L]) && !is.na(vec[2L]) && nzchar(vec[1L]) && nzchar(vec[2L])) {
-        out[[length(out) + 1L]] <- c(vec[1L], vec[2L])
-      }
-    }
-  }
-  out
-}
-
-#' Validate `min_numeric_levels = 2L` for columns selected inside `pairs` (`opt_list`).
-.validate_pairs_min_numeric_levels <- function(data, all_vars) {
-  if (length(all_vars) == 0L) return(invisible(NULL))
-  cols <- unique(all_vars[all_vars %in% data$columns])
-  if (length(cols) == 0L) return(invisible(NULL))
-  df <- data$select(cols)$to_data_frame()
-  errs <- list()
-  for (i in seq_along(cols)) {
-    col <- cols[i]
-    vec <- df[[i]]
-    num <- if (is.numeric(vec)) vec else suppressWarnings(as.numeric(as.character(vec)))
-    actual_num <- length(unique(num[is.finite(num)]))
-    if (actual_num < 2L) {
-      disp <- data$display_name(col)
-      errs[[length(errs) + 1L]] <- jaspNg::jasp_option_error(
-        option   = "pairs",
-        message  = sprintf(
-          "Minimum number of numeric values is 2. Variable %s has only %d different numeric values.",
-          disp, actual_num
-        ),
-        variable = disp,
-        code     = "min_numeric_levels"
-      )
-    }
-  }
-  if (length(errs) > 0L) {
-    jaspNg::jasp_validation_error(option_errors = errs)
-  }
-  invisible(NULL)
 }
 
 #' Exact non-central t confidence limits (MBESS v4.6 M1/M2 method, matches Classic jaspTTests).
@@ -387,32 +319,29 @@
   )
 }
 
-#' Morey (2008) within-subject normalized CI half-width for two paired conditions.
-.morey_paired_ci <- function(c1, c2, ci_level = 0.95) {
+#' Morey (2008) within-subject normalized SE for two paired conditions.
+.morey_paired_se <- function(c1, c2) {
   n <- length(c1)
   if (n < 2L) return(c(NA_real_, NA_real_))
   subj_means <- 0.5 * (c1 + c2)
-  grand_mean <- mean(c(c1, c2))
+  grand_mean <- mean(subj_means)
   norm1 <- c1 - subj_means + grand_mean
   norm2 <- c2 - subj_means + grand_mean
   # Morey (2008) correction factor for K = 2 conditions: sqrt(K / (K - 1)) = sqrt(2)
   corr <- sqrt(2.0)
+  c(.safe_sd(norm1) / sqrt(n) * corr, .safe_sd(norm2) / sqrt(n) * corr)
+}
+
+#' Morey (2008) within-subject normalized CI half-width for two paired conditions.
+.morey_paired_ci <- function(c1, c2, ci_level = 0.95) {
+  n <- length(c1)
+  if (n < 2L) return(c(NA_real_, NA_real_))
+  se <- .morey_paired_se(c1, c2)
   tc <- stats::qt(0.5 + 0.5 * ci_level, df = n - 1L)
-  se1 <- .safe_sd(norm1) / sqrt(n) * corr
-  se2 <- .safe_sd(norm2) / sqrt(n) * corr
-  c(tc * se1, tc * se2)
+  tc * se
 }
 
 #' Format Bayesian BF column label matching Classic jaspTTests.
 .bf_col_label <- function(bf_type, alternative) {
-  jaspGraphsNg::jg_bf_symbol(bf_type, .jg_hyp(alternative))
-}
-
-#' Convert a list or character vector of plain strings into `jasp_footnote()` objects.
-.make_footnotes <- function(texts) {
-  if (is.null(texts) || length(texts) == 0L) return(NULL)
-  texts <- as.character(unlist(texts, use.names = FALSE))
-  texts <- texts[nzchar(texts)]
-  if (length(texts) == 0L) return(NULL)
-  lapply(seq_along(texts), function(i) jaspNg::jasp_footnote(paste0("fn", i), texts[i]))
+  jaspBayesNg::jb_bf_header(bf_type, alternative)
 }

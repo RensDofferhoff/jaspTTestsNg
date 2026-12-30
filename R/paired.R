@@ -2,28 +2,28 @@
 # Wired 1:1 to upstream `TTestPairedSamples.qml` with full Classic numerical parity.
 
 TTestPairedOptions <- jaspNg::jasp_options(
-  pairs                              = jaspNg::opt_list(default = list()),
+  pairs                              = jaspNg::opt_pairs(default = list(), min_numeric_levels = 2L),
   student                            = jaspNg::opt_bool(default = TRUE),
   wilcoxon                           = jaspNg::opt_bool(default = FALSE),
   alternative                        = jaspNg::opt_enum(c("twoSided", "greater", "less"), default = "twoSided"),
   mean_difference                    = jaspNg::opt_bool(default = FALSE),
   mean_difference_ci                 = jaspNg::opt_bool(default = FALSE),
-  mean_difference_ci_level           = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  mean_difference_ci_level           = jaspNg::opt_ci(default = 0.95),
   effect_size                        = jaspNg::opt_bool(default = FALSE),
   effect_size_correction             = jaspNg::opt_bool(default = FALSE),
   effect_size_ci                     = jaspNg::opt_bool(default = FALSE),
-  effect_size_ci_level               = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  effect_size_ci_level               = jaspNg::opt_ci(default = 0.95),
   vovk_sellke                        = jaspNg::opt_bool(default = FALSE),
   normality_test                     = jaspNg::opt_bool(default = FALSE),
   qq_plot                            = jaspNg::opt_bool(default = FALSE),
   qq_plot_ci                         = jaspNg::opt_bool(default = FALSE),
-  qq_plot_ci_level                   = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  qq_plot_ci_level                   = jaspNg::opt_ci(default = 0.95),
   descriptives                       = jaspNg::opt_bool(default = FALSE),
   descriptives_plot                  = jaspNg::opt_bool(default = FALSE),
-  descriptives_plot_ci_level         = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  descriptives_plot_ci_level         = jaspNg::opt_ci(default = 0.95),
   bar_plot                           = jaspNg::opt_bool(default = FALSE),
   bar_plot_error_type                = jaspNg::opt_enum(c("ci", "se"), default = "ci"),
-  bar_plot_ci_level                  = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  bar_plot_ci_level                  = jaspNg::opt_ci(default = 0.95),
   bar_plot_y_axis_fixed_to_zero      = jaspNg::opt_bool(default = TRUE),
   raincloud_plot                     = jaspNg::opt_bool(default = FALSE),
   difference_raincloud_plot          = jaspNg::opt_bool(default = FALSE),
@@ -223,7 +223,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
   input_mode = "single"
 ) %jasp% function(data, opts) {
   report <- jaspNg::jasp_report()
-  pairs <- .parse_pairs(opts$pairs)
+  pairs <- opts$pairs
 
   if (length(pairs) == 0L) {
     report$callout(
@@ -240,7 +240,6 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
   }
 
   all_vars <- unique(unlist(pairs, use.names = FALSE))
-  .validate_pairs_min_numeric_levels(data, all_vars)
   keep_rids <- NULL
   if (identical(opts$na_action, "listwise") && length(all_vars) > 2L) {
     lw_df <- data$select(all_vars)$to_data_frame(include_row_id = TRUE)
@@ -251,11 +250,11 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
   }
 
-  mean_ci_lvl <- .norm_ci(opts$mean_difference_ci_level)
-  es_ci_lvl   <- .norm_ci(opts$effect_size_ci_level)
-  desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
-  bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
-  qq_ci_lvl   <- if (isTRUE(opts$qq_plot_ci)) .norm_ci(opts$qq_plot_ci_level) else NULL
+  mean_ci_lvl <- opts$mean_difference_ci_level
+  es_ci_lvl   <- opts$effect_size_ci_level
+  desc_ci_lvl <- opts$descriptives_plot_ci_level
+  bar_ci_lvl  <- opts$bar_plot_ci_level
+  qq_ci_lvl   <- if (isTRUE(opts$qq_plot_ci)) opts$qq_plot_ci_level else NULL
 
   both_tests <- isTRUE(opts$student) && isTRUE(opts$wilcoxon)
   stat_sym <- if (both_tests) "Statistic" else if (isTRUE(opts$wilcoxon)) "W" else "t"
@@ -370,11 +369,12 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     pb$advance(1, sprintf("Finished %s", pair_lbl))
   }
 
-  notes <- list()
-  if (isTRUE(opts$effect_size_correction)) {
-    notes[[length(notes) + 1L]] <- "Cohen's d corrected for correlation between observations."
+  notes <- if (isTRUE(opts$effect_size_correction)) {
+    "Cohen's d corrected for correlation between observations."
+  } else {
+    NULL
   }
-  report$table("ttest_main", "Paired Samples T-Test", columns = main_cols, rows = main_rows, footnotes = .make_footnotes(notes))
+  report$table("ttest_main", "Paired Samples T-Test", columns = main_cols, rows = main_rows, footnotes = notes)
 
   if (isTRUE(opts$normality_test)) {
     report$table(
@@ -386,7 +386,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
         jaspNg::jasp_col("p", "p", "pvalue", symbol = "p")
       ),
       rows = norm_rows,
-      footnotes = .make_footnotes("Significant results suggest a deviation from normality.")
+      footnotes = "Significant results suggest a deviation from normality."
     )
   }
 
@@ -441,19 +441,23 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     }
 
     if (isTRUE(opts$bar_plot)) {
-      if (identical(opts$bar_plot_error_type, "se")) {
-        lo <- means - c(d1$se, d2$se)
-        hi <- means + c(d1$se, d2$se)
-      } else {
-        lo <- c(d1$bar_ci_lo, d2$bar_ci_lo)
-        hi <- c(d1$bar_ci_hi, d2$bar_ci_hi)
-      }
-      spec <- jaspGraphsNg::jg_bar_plot(
-        groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
-        group_label = "Measure", value_label = "Mean",
-        interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
-        width = 420L, height = 300L
+      morey_se <- .morey_paired_se(entry$po$c1, entry$po$c2)
+      spec <- jaspGraphsNg::jg_pair_bar(
+        label1      = entry$lbl1,
+        label2      = entry$lbl2,
+        mean1       = d1$mean,
+        mean2       = d2$mean,
+        se1         = morey_se[1L],
+        se2         = morey_se[2L],
+        n           = length(entry$po$c1),
+        error_type  = opts$bar_plot_error_type,
+        ci_level    = bar_ci_lvl,
+        fix_zero    = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
+        group_label = "Measure",
+        value_label = "Mean",
+        se_label    = "SE",
+        width       = 420L,
+        height      = 300L
       )
       report$plot(sprintf("plots/bar/%s", tag), sprintf("Bar Plot \u2014 %s", entry$pair_lbl), spec)
     }

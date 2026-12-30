@@ -11,21 +11,21 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
   alternative                   = jaspNg::opt_enum(c("twoSided", "greater", "less"), default = "twoSided"),
   mean_difference               = jaspNg::opt_bool(default = FALSE),
   mean_difference_ci            = jaspNg::opt_bool(default = FALSE),
-  mean_difference_ci_level      = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  mean_difference_ci_level      = jaspNg::opt_ci(default = 0.95),
   effect_size                   = jaspNg::opt_bool(default = FALSE),
   effect_size_ci                = jaspNg::opt_bool(default = FALSE),
-  effect_size_ci_level          = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  effect_size_ci_level          = jaspNg::opt_ci(default = 0.95),
   vovk_sellke                   = jaspNg::opt_bool(default = FALSE),
   normality_test                = jaspNg::opt_bool(default = FALSE),
   qq_plot                       = jaspNg::opt_bool(default = FALSE),
   qq_plot_ci                    = jaspNg::opt_bool(default = FALSE),
-  qq_plot_ci_level              = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  qq_plot_ci_level              = jaspNg::opt_ci(default = 0.95),
   descriptives                  = jaspNg::opt_bool(default = FALSE),
   descriptives_plot             = jaspNg::opt_bool(default = FALSE),
-  descriptives_plot_ci_level    = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  descriptives_plot_ci_level    = jaspNg::opt_ci(default = 0.95),
   bar_plot                      = jaspNg::opt_bool(default = FALSE),
   bar_plot_error_type           = jaspNg::opt_enum(c("ci", "se"), default = "ci"),
-  bar_plot_ci_level             = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  bar_plot_ci_level             = jaspNg::opt_ci(default = 0.95),
   bar_plot_y_axis_fixed_to_zero = jaspNg::opt_bool(default = TRUE),
   raincloud_plot                = jaspNg::opt_bool(default = FALSE),
   raincloud_plot_horizontal     = jaspNg::opt_bool(default = FALSE),
@@ -226,11 +226,11 @@ TTestOneSample <- jaspNg::jasp_analysis(
     keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
   }
 
-  mean_ci_lvl <- .norm_ci(opts$mean_difference_ci_level)
-  es_ci_lvl   <- .norm_ci(opts$effect_size_ci_level)
-  desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
-  bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
-  qq_ci_lvl   <- if (isTRUE(opts$qq_plot_ci)) .norm_ci(opts$qq_plot_ci_level) else NULL
+  mean_ci_lvl <- opts$mean_difference_ci_level
+  es_ci_lvl   <- opts$effect_size_ci_level
+  desc_ci_lvl <- opts$descriptives_plot_ci_level
+  bar_ci_lvl  <- opts$bar_plot_ci_level
+  qq_ci_lvl   <- if (isTRUE(opts$qq_plot_ci)) opts$qq_plot_ci_level else NULL
 
   stat_sym <- if (n_tests > 1L) "Statistic" else if (isTRUE(opts$wilcoxon)) "V" else if (isTRUE(opts$z_test)) "Z" else "t"
   loc_lbl  <- if (n_tests > 1L) "Location Difference" else if (isTRUE(opts$wilcoxon)) "Hodges-Lehmann Estimate" else "Mean Difference"
@@ -337,8 +337,8 @@ TTestOneSample <- jaspNg::jasp_analysis(
   }
 
   dir_txt <- switch(opts$alternative, greater = "greater than", less = "less than", "different from")
-  notes <- list(sprintf("Alternative hypothesis specifies that the location is %s %g.", dir_txt, opts$test_value))
-  report$table("ttest_main", "One Sample T-Test", columns = main_cols, rows = main_rows, footnotes = .make_footnotes(notes))
+  notes <- sprintf("Alternative hypothesis specifies that the location is %s %g.", dir_txt, opts$test_value)
+  report$table("ttest_main", "One Sample T-Test", columns = main_cols, rows = main_rows, footnotes = notes)
 
   if (isTRUE(opts$normality_test)) {
     report$table(
@@ -349,7 +349,7 @@ TTestOneSample <- jaspNg::jasp_analysis(
         jaspNg::jasp_col("p", "p", "pvalue", symbol = "p")
       ),
       rows = norm_rows,
-      footnotes = .make_footnotes("Significant results suggest a deviation from normality.")
+      footnotes = "Significant results suggest a deviation from normality."
     )
   }
 

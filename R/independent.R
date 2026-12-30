@@ -10,24 +10,24 @@ TTestIndependentOptions <- jaspNg::jasp_options(
   alternative                     = jaspNg::opt_enum(c("twoSided", "greater", "less"), default = "twoSided"),
   mean_difference                 = jaspNg::opt_bool(default = FALSE),
   mean_difference_ci              = jaspNg::opt_bool(default = FALSE),
-  mean_difference_ci_level        = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  mean_difference_ci_level        = jaspNg::opt_ci(default = 0.95),
   effect_size                     = jaspNg::opt_bool(default = FALSE),
   effect_size_type                = jaspNg::opt_enum(c("cohen", "glass", "hedges"), default = "cohen"),
   effect_size_ci                  = jaspNg::opt_bool(default = FALSE),
-  effect_size_ci_level            = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  effect_size_ci_level            = jaspNg::opt_ci(default = 0.95),
   vovk_sellke                     = jaspNg::opt_bool(default = FALSE),
   normality_test                  = jaspNg::opt_bool(default = FALSE),
   equality_of_variances_test      = jaspNg::opt_bool(default = FALSE),
   equality_of_variances_test_type = jaspNg::opt_enum(c("brownForsythe", "levene"), default = "brownForsythe"),
   qq_plot                         = jaspNg::opt_bool(default = FALSE),
   qq_plot_ci                      = jaspNg::opt_bool(default = FALSE),
-  qq_plot_ci_level                = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  qq_plot_ci_level                = jaspNg::opt_ci(default = 0.95),
   descriptives                    = jaspNg::opt_bool(default = FALSE),
   descriptives_plot               = jaspNg::opt_bool(default = FALSE),
-  descriptives_plot_ci_level      = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  descriptives_plot_ci_level      = jaspNg::opt_ci(default = 0.95),
   bar_plot                        = jaspNg::opt_bool(default = FALSE),
   bar_plot_error_type             = jaspNg::opt_enum(c("ci", "se"), default = "ci"),
-  bar_plot_ci_level               = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+  bar_plot_ci_level               = jaspNg::opt_ci(default = 0.95),
   bar_plot_y_axis_fixed_to_zero   = jaspNg::opt_bool(default = TRUE),
   raincloud_plot                  = jaspNg::opt_bool(default = FALSE),
   raincloud_plot_horizontal       = jaspNg::opt_bool(default = FALSE),
@@ -46,7 +46,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
   g <- as.character(g_raw[ok])
   rids <- as.integer(rids[ok])
 
-  lvls <- if (is.factor(g_raw)) intersect(levels(g_raw), unique(g)) else sort(unique(g))
+  lvls <- jaspNg::jasp_factor_levels(g_raw[ok], observed_only = TRUE)
   if (length(lvls) != 2L) {
     jaspNg::jasp_validation_error(
       sprintf("Grouping variable must have exactly 2 non-empty levels (found %d).", length(lvls)),
@@ -265,11 +265,11 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
     keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
   }
 
-  mean_ci_lvl <- .norm_ci(opts$mean_difference_ci_level)
-  es_ci_lvl   <- .norm_ci(opts$effect_size_ci_level)
-  desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
-  bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
-  qq_ci_lvl   <- if (isTRUE(opts$qq_plot_ci)) .norm_ci(opts$qq_plot_ci_level) else NULL
+  mean_ci_lvl <- opts$mean_difference_ci_level
+  es_ci_lvl   <- opts$effect_size_ci_level
+  desc_ci_lvl <- opts$descriptives_plot_ci_level
+  bar_ci_lvl  <- opts$bar_plot_ci_level
+  qq_ci_lvl   <- if (isTRUE(opts$qq_plot_ci)) opts$qq_plot_ci_level else NULL
 
   grp_lbl  <- data$display_name(opts$group)
   es_label <- switch(opts$effect_size_type, cohen = "Cohen's d", glass = "Glass's delta", hedges = "Hedges' g")
@@ -418,7 +418,7 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
         jaspNg::jasp_col("p", "p", "pvalue", symbol = "p")
       ),
       rows = norm_rows,
-      footnotes = .make_footnotes("Significant results suggest a deviation from normality.")
+      footnotes = "Significant results suggest a deviation from normality."
     )
   }
 

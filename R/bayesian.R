@@ -21,17 +21,17 @@
     informative_normal_std               = jaspNg::opt_number(default = 0.707, min = 1e-6),
     prior_and_posterior_plot             = jaspNg::opt_bool(default = FALSE),
     prior_and_posterior_plot_additional_info = jaspNg::opt_bool(default = TRUE),
-    prior_and_posterior_plot_ci_level    = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+    prior_and_posterior_plot_ci_level    = jaspNg::opt_ci(default = 0.95),
     bf_robustness_plot                   = jaspNg::opt_bool(default = FALSE),
     bf_robustness_plot_additional_info   = jaspNg::opt_bool(default = TRUE),
     bf_sequential_plot                   = jaspNg::opt_bool(default = FALSE),
     bf_sequential_plot_robustness        = jaspNg::opt_bool(default = FALSE),
     descriptives                         = jaspNg::opt_bool(default = FALSE),
     descriptives_plot                    = jaspNg::opt_bool(default = FALSE),
-    descriptives_plot_ci_level           = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+    descriptives_plot_ci_level           = jaspNg::opt_ci(default = 0.95),
     bar_plot                             = jaspNg::opt_bool(default = FALSE),
     bar_plot_error_type                  = jaspNg::opt_enum(c("ci", "se"), default = "ci"),
-    bar_plot_ci_level                    = jaspNg::opt_number(default = 0.95, min = 0.001, max = 99.99),
+    bar_plot_ci_level                    = jaspNg::opt_ci(default = 0.95),
     bar_plot_y_axis_fixed_to_zero        = jaspNg::opt_bool(default = TRUE),
     raincloud_plot                       = jaspNg::opt_bool(default = FALSE),
     raincloud_plot_horizontal            = jaspNg::opt_bool(default = FALSE),
@@ -48,7 +48,7 @@ TTestBayesianIndependentOptions <- .bayesian_common_options(list(
 ))
 
 TTestBayesianPairedOptions <- .bayesian_common_options(list(
-  pairs                                = jaspNg::opt_list(default = list()),
+  pairs                                = jaspNg::opt_pairs(default = list(), min_numeric_levels = 2L),
   difference_raincloud_plot            = jaspNg::opt_bool(default = FALSE),
   difference_raincloud_plot_horizontal = jaspNg::opt_bool(default = FALSE)
 ))
@@ -82,7 +82,7 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
                                  seq_x = NULL, seq_y = NULL, seq_g = NULL, seq_lvls = NULL) {
   hyp <- .jg_hyp(opts$alternative)
   bf_type <- opts$bayes_factor_type
-  pp_ci <- .norm_ci(opts$prior_and_posterior_plot_ci_level)
+  pp_ci <- opts$prior_and_posterior_plot_ci_level
 
   if (isTRUE(opts$prior_and_posterior_plot) && is.finite(bf10)) {
     pp <- if (isTRUE(is_wilcox)) {
@@ -316,8 +316,8 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
   is_wilcox <- identical(opts$test, "wilcoxon")
   pa <- .normalize_prior_args(opts)
   grp_lbl <- data$display_name(opts$group)
-  desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
-  bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
+  desc_ci_lvl <- opts$descriptives_plot_ci_level
+  bar_ci_lvl  <- opts$bar_plot_ci_level
 
   bf_lbl <- .bf_col_label(opts$bayes_factor_type, opts$alternative)
   main_cols <- list(
@@ -408,11 +408,11 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
 
   tbl_title <- if (is_wilcox) "Bayesian Mann-Whitney U Test" else "Bayesian Independent Samples T-Test"
   notes <- if (is_wilcox) {
-    list(sprintf("Result based on data augmentation algorithm with 5 chains of %d iterations.", opts$wilcoxon_samples))
+    sprintf("Result based on data augmentation algorithm with 5 chains of %d iterations.", opts$wilcoxon_samples)
   } else {
-    list()
+    NULL
   }
-  report$table("ttest_main", tbl_title, columns = main_cols, rows = main_rows, footnotes = .make_footnotes(notes))
+  report$table("ttest_main", tbl_title, columns = main_cols, rows = main_rows, footnotes = notes)
 
   if (isTRUE(opts$descriptives)) {
     report$table(
@@ -498,7 +498,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
   input_mode = "single"
 ) %jasp% function(data, opts) {
   report <- jaspNg::jasp_report()
-  pairs <- .parse_pairs(opts$pairs)
+  pairs <- opts$pairs
 
   if (length(pairs) == 0L) {
     report$callout(
@@ -511,7 +511,6 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
   }
 
   all_vars <- unique(unlist(pairs, use.names = FALSE))
-  .validate_pairs_min_numeric_levels(data, all_vars)
   keep_rids <- NULL
   if (identical(opts$na_action, "listwise") && length(all_vars) > 2L) {
     lw_df <- data$select(all_vars)$to_data_frame(include_row_id = TRUE)
@@ -522,8 +521,8 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
 
   is_wilcox <- identical(opts$test, "wilcoxon")
   pa <- .normalize_prior_args(opts)
-  desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
-  bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
+  desc_ci_lvl <- opts$descriptives_plot_ci_level
+  bar_ci_lvl  <- opts$bar_plot_ci_level
 
   bf_lbl <- .bf_col_label(opts$bayes_factor_type, opts$alternative)
   main_cols <- list(
@@ -603,11 +602,11 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
 
   tbl_title <- if (is_wilcox) "Bayesian Wilcoxon Signed-Rank Test" else "Bayesian Paired Samples T-Test"
   notes <- if (is_wilcox) {
-    list(sprintf("Result based on data augmentation algorithm with 5 chains of %d iterations.", opts$wilcoxon_samples))
+    sprintf("Result based on data augmentation algorithm with 5 chains of %d iterations.", opts$wilcoxon_samples)
   } else {
-    list()
+    NULL
   }
-  report$table("ttest_main", tbl_title, columns = main_cols, rows = main_rows, footnotes = .make_footnotes(notes))
+  report$table("ttest_main", tbl_title, columns = main_cols, rows = main_rows, footnotes = notes)
 
   if (isTRUE(opts$descriptives)) {
     desc_rows <- list()
@@ -735,8 +734,8 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
 
   is_wilcox <- identical(opts$test, "wilcoxon")
   pa <- .normalize_prior_args(opts)
-  desc_ci_lvl <- .norm_ci(opts$descriptives_plot_ci_level)
-  bar_ci_lvl  <- .norm_ci(opts$bar_plot_ci_level)
+  desc_ci_lvl <- opts$descriptives_plot_ci_level
+  bar_ci_lvl  <- opts$bar_plot_ci_level
 
   bf_lbl <- .bf_col_label(opts$bayes_factor_type, opts$alternative)
   main_cols <- list(
@@ -823,11 +822,11 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
 
   tbl_title <- if (is_wilcox) "Bayesian Wilcoxon Signed-Rank Test" else "Bayesian One Sample T-Test"
   dir_txt <- switch(opts$alternative, greater = "greater than", less = "less than", "differs from")
-  notes <- list(sprintf("Alternative hypothesis specifies that the population mean %s %g.", dir_txt, opts$test_value))
+  notes <- sprintf("Alternative hypothesis specifies that the population mean %s %g.", dir_txt, opts$test_value)
   if (is_wilcox) {
-    notes[[length(notes) + 1L]] <- sprintf("Result based on data augmentation algorithm with 5 chains of %d iterations.", opts$wilcoxon_samples)
+    notes <- c(notes, sprintf("Result based on data augmentation algorithm with 5 chains of %d iterations.", opts$wilcoxon_samples))
   }
-  report$table("ttest_main", tbl_title, columns = main_cols, rows = main_rows, footnotes = .make_footnotes(notes))
+  report$table("ttest_main", tbl_title, columns = main_cols, rows = main_rows, footnotes = notes)
 
   if (isTRUE(opts$descriptives)) {
     report$table(
