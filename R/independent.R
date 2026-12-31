@@ -59,7 +59,7 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     jaspNg::jasp_validation_error("Each group must contain at least 2 finite observations.")
   }
 
-  m1 <- mean(g1); m2 <- mean(g2)
+  m1 <- jaspStatsNg::js_safe_mean(g1); m2 <- jaspStatsNg::js_safe_mean(g2)
   resid <- ifelse(g == lvls[1L], y - m1, y - m2)
   sd_r <- jaspStatsNg::js_safe_std(resid)
   std_resid <- if (is.finite(sd_r) && sd_r > 0) resid / sd_r else resid
@@ -83,27 +83,19 @@ TTestIndependentOptions <- jaspNg::jasp_options(
     g2 <- split_obj$g2
     n1 <- as.numeric(length(g1))
     n2 <- as.numeric(length(g2))
-    m1 <- mean(g1); m2 <- mean(g2)
-    s1 <- jaspStatsNg::js_safe_std(g1); s2 <- jaspStatsNg::js_safe_std(g2)
-    s_max <- max(abs(s1), abs(s2))
-    r1 <- if (is.finite(s_max) && s_max > 0) s1 / s_max else 0.0
-    r2 <- if (is.finite(s_max) && s_max > 0) s2 / s_max else 0.0
     alt_r <- .r_alt(alternative)
     m_ci_eff <- if (is.null(mean_ci_level)) 0.95 else mean_ci_level
+    j_hedges <- jaspStatsNg::js_hedges_j(n1 + n2 - 2)
 
-    a_df <- n1 + n2 - 2
-    sp_scaled <- sqrt(((n1 - 1) * r1 * r1 + (n2 - 1) * r2 * r2) / a_df)
-    s_welch_scaled <- sqrt(0.5 * (r1 * r1 + r2 * r2))
-    j_hedges <- jaspStatsNg::js_hedges_j(a_df)
-
-    calc_es <- function(df_test, is_welch = FALSE) {
+    calc_es <- function(tt, is_welch = FALSE) {
       if (is.null(effect_size_type)) {
         return(list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_))
       }
-      diff_m <- m1 - m2
-      s_den_scaled <- if (is_welch) s_welch_scaled else sp_scaled
+      diff_m <- tt$diff
+      s_max <- tt$s_max
+      s_den_scaled <- if (is_welch) tt$s_welch_scaled else tt$sp_scaled
       if (identical(effect_size_type, "glass")) {
-        d <- if (is.finite(s2) && s2 > 0) diff_m / s2 else NA_real_
+        d <- if (is.finite(tt$s2) && tt$s2 > 0) diff_m / tt$s2 else NA_real_
         j_factor <- 1.0
         ni_sum <- n2
         df_es <- n2 - 1
@@ -111,12 +103,12 @@ TTestIndependentOptions <- jaspNg::jasp_options(
         d <- if (is.finite(s_max) && s_max > 0 && s_den_scaled > 0) ((diff_m / s_max) / s_den_scaled) * j_hedges else NA_real_
         j_factor <- j_hedges
         ni_sum <- n1 + n2
-        df_es <- df_test
+        df_es <- tt$df
       } else {
         d <- if (is.finite(s_max) && s_max > 0 && s_den_scaled > 0) (diff_m / s_max) / s_den_scaled else NA_real_
         j_factor <- 1.0
         ni_sum <- n1 + n2
-        df_es <- df_test
+        df_es <- tt$df
       }
       # Borenstein, Hedges, Higgins & Rothstein (2009), Ch. 4, Eq. (4.20/4.24)
       se_d <- if (is.finite(d)) {
@@ -137,35 +129,26 @@ TTestIndependentOptions <- jaspNg::jasp_options(
       list(es = as.numeric(d), se_es = as.numeric(se_d), es_ci_lo = es_ci[1L], es_ci_hi = es_ci[2L])
     }
 
+    add_param_row <- function(test_name, var_equal) {
+      tt <- .two_sample_t_test(g1, g2, var_equal = var_equal, alt_r = alt_r, conf_level = m_ci_eff)
+      es <- if (isTRUE(tt$zero_var)) {
+        list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_)
+      } else {
+        calc_es(tt, is_welch = !var_equal)
+      }
+      list(
+        test = test_name, stat = tt$stat, df = tt$df,
+        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
+        diff = tt$diff, se = tt$se,
+        ci_lo = if (!is.null(mean_ci_level)) tt$conf_int[1L] else NA_real_,
+        ci_hi = if (!is.null(mean_ci_level)) tt$conf_int[2L] else NA_real_,
+        es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
+      )
+    }
+
     rows <- list()
-
-    if (isTRUE(student)) {
-      tt <- .two_sample_t_test(g1, g2, var_equal = TRUE, alt_r = alt_r, conf_level = m_ci_eff)
-      df_s <- tt$df
-      es <- if (isTRUE(tt$zero_var)) list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_) else calc_es(df_s, is_welch = FALSE)
-      rows[[length(rows) + 1L]] <- list(
-        test = "Student", stat = tt$stat, df = df_s,
-        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
-        diff = tt$diff, se = tt$se,
-        ci_lo = if (!is.null(mean_ci_level)) tt$conf_int[1L] else NA_real_,
-        ci_hi = if (!is.null(mean_ci_level)) tt$conf_int[2L] else NA_real_,
-        es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
-      )
-    }
-
-    if (isTRUE(welch)) {
-      tt <- .two_sample_t_test(g1, g2, var_equal = FALSE, alt_r = alt_r, conf_level = m_ci_eff)
-      df_w <- tt$df
-      es <- if (isTRUE(tt$zero_var)) list(es = NA_real_, se_es = NA_real_, es_ci_lo = NA_real_, es_ci_hi = NA_real_) else calc_es(df_w, is_welch = TRUE)
-      rows[[length(rows) + 1L]] <- list(
-        test = "Welch", stat = tt$stat, df = df_w,
-        p = tt$p, mpr = .vovk_sellke_mpr(tt$p),
-        diff = tt$diff, se = tt$se,
-        ci_lo = if (!is.null(mean_ci_level)) tt$conf_int[1L] else NA_real_,
-        ci_hi = if (!is.null(mean_ci_level)) tt$conf_int[2L] else NA_real_,
-        es = es$es, se_es = es$se_es, es_ci_lo = es$es_ci_lo, es_ci_hi = es$es_ci_hi
-      )
-    }
+    if (isTRUE(student)) rows[[length(rows) + 1L]] <- add_param_row("Student", TRUE)
+    if (isTRUE(welch))   rows[[length(rows) + 1L]] <- add_param_row("Welch", FALSE)
 
     if (isTRUE(mann_whitney_u)) {
       wt <- tryCatch(
@@ -252,15 +235,7 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
     jaspNg::jasp_validation_error("Select at least one test (Student, Welch, or Mann-Whitney).")
   }
 
-  keep_rids <- NULL
-  if (identical(opts$na_action, "listwise") && length(opts$dependent) > 1L) {
-    lw_df <- data$select(c(opts$dependent, opts$group))$to_data_frame(include_row_id = TRUE)
-    ok_lw <- !is.na(lw_df[[ncol(lw_df)]])
-    for (ci in seq_len(length(opts$dependent))) {
-      ok_lw <- ok_lw & is.finite(as.numeric(lw_df[[ci + 1L]]))
-    }
-    keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
-  }
+  keep_rids <- .listwise_row_ids(data, opts$dependent, group_var = opts$group, na_action = opts$na_action)
 
   mean_ci_lvl <- opts$mean_difference_ci_level
   es_ci_lvl   <- opts$effect_size_ci_level
@@ -442,57 +417,34 @@ TTestIndependentSamples <- jaspNg::jasp_analysis(
   }
 
   if (isTRUE(opts$descriptives)) {
-    desc_cols <- list(
-      jaspNg::jasp_col("var", "", "string", combine_above = TRUE),
-      jaspNg::jasp_col("group", grp_lbl, "string"),
-      jaspNg::jasp_col("n", "N", "int", symbol = "N"),
-      jaspNg::jasp_col("mean", "Mean", "number"),
-      jaspNg::jasp_col("sd", "SD", "number"),
-      jaspNg::jasp_col("se", "SE", "number"),
-      jaspNg::jasp_col("cv", "Coefficient of variation", "number")
+    report$table(
+      "group_descriptives", "Group Descriptives",
+      columns = .descriptives_table_cols(group_label = grp_lbl, include_ranks = isTRUE(opts$mann_whitney_u)),
+      rows = desc_rows
     )
-    if (isTRUE(opts$mann_whitney_u)) {
-      desc_cols <- c(desc_cols, list(
-        jaspNg::jasp_col("mean_rank", "Mean Rank", "number"),
-        jaspNg::jasp_col("sum_rank", "Sum Rank", "number")
-      ))
-    }
-    report$table("group_descriptives", "Group Descriptives", columns = desc_cols, rows = desc_rows)
   }
 
   for (dep in opts$dependent) {
     entry <- per_dep[[dep]]
     dep_lbl <- entry$label
     desc <- entry$desc
-    groups <- if (!is.null(desc)) vapply(desc, `[[`, character(1L), "group") else NULL
-    means  <- if (!is.null(desc)) vapply(desc, `[[`, numeric(1L), "mean") else NULL
 
-    if (isTRUE(opts$descriptives_plot)) {
-      ci_lo <- vapply(desc, `[[`, numeric(1L), "ci_lo")
-      ci_hi <- vapply(desc, `[[`, numeric(1L), "ci_hi")
-      spec <- jaspGraphsNg::jg_descriptives_interval(
-        groups = groups, estimates = means, ci_lower = ci_lo, ci_upper = ci_hi,
-        group_label = grp_lbl, value_label = dep_lbl,
-        interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100)))
+    if (isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)) {
+      .emit_desc_and_bar_plots(
+        report      = report,
+        tag         = dep,
+        plot_label  = dep_lbl,
+        opts        = opts,
+        groups      = vapply(desc, `[[`, character(1L), "group"),
+        means       = vapply(desc, `[[`, numeric(1L), "mean"),
+        desc_lo     = vapply(desc, `[[`, numeric(1L), "ci_lo"),
+        desc_hi     = vapply(desc, `[[`, numeric(1L), "ci_hi"),
+        bar_se      = vapply(desc, `[[`, numeric(1L), "se"),
+        bar_lo      = vapply(desc, `[[`, numeric(1L), "bar_ci_lo"),
+        bar_hi      = vapply(desc, `[[`, numeric(1L), "bar_ci_hi"),
+        group_label = grp_lbl,
+        value_label = dep_lbl
       )
-      report$plot(sprintf("plots/desc/%s", dep), sprintf("Descriptives Plot \u2014 %s", dep_lbl), spec)
-    }
-
-    if (isTRUE(opts$bar_plot)) {
-      if (identical(opts$bar_plot_error_type, "se")) {
-        se_v <- vapply(desc, `[[`, numeric(1L), "se")
-        lo <- means - se_v; hi <- means + se_v
-      } else {
-        lo <- vapply(desc, `[[`, numeric(1L), "bar_ci_lo")
-        hi <- vapply(desc, `[[`, numeric(1L), "bar_ci_hi")
-      }
-      spec <- jaspGraphsNg::jg_bar_plot(
-        groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
-        group_label = grp_lbl, value_label = dep_lbl,
-        interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero)
-      )
-      report$plot(sprintf("plots/bar/%s", dep), sprintf("Bar Plot \u2014 %s", dep_lbl), spec)
     }
 
     if (isTRUE(opts$qq_plot)) {

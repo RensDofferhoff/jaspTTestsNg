@@ -7,10 +7,6 @@
   else "two.sided"
 }
 
-.jg_hyp <- function(alt) {
-  jaspBayesNg::jb_normalize_hypothesis(alt)
-}
-
 .vovk_sellke_mpr <- function(p) {
   jaspStatsNg::js_vovk_sellke_mpr(p)
 }
@@ -166,7 +162,82 @@
   )
 }
 
-#' Format Bayesian BF column label matching Classic jaspTTests.
-.bf_col_label <- function(bf_type, alternative) {
-  jaspBayesNg::jb_bf_header(bf_type, alternative)
+#' Compute listwise-complete row IDs when `na_action == "listwise"` and at least `min_vars` numeric vars exist.
+.listwise_row_ids <- function(data, num_vars, group_var = NULL, na_action = "perDependent", min_vars = 2L) {
+  if (!identical(na_action, "listwise") || length(num_vars) < min_vars) return(NULL)
+  cols <- if (is.null(group_var)) num_vars else c(num_vars, group_var)
+  lw_df <- data$select(cols)$to_data_frame(include_row_id = TRUE)
+  ok <- if (is.null(group_var)) rep(TRUE, nrow(lw_df)) else !is.na(lw_df[[ncol(lw_df)]])
+  for (ci in seq_along(num_vars)) {
+    ok <- ok & is.finite(as.numeric(lw_df[[ci + 1L]]))
+  }
+  as.integer(lw_df[["__row_id"]][ok])
+}
+
+#' Build standard Descriptives / Group Descriptives column definitions.
+.descriptives_table_cols <- function(group_label = NULL, include_ranks = FALSE, include_cri = FALSE) {
+  cols <- list(jaspNg::jasp_col("var", "", "string", combine_above = !is.null(group_label)))
+  if (!is.null(group_label)) {
+    cols <- c(cols, list(jaspNg::jasp_col("group", group_label, "string")))
+  }
+  cols <- c(cols, list(
+    jaspNg::jasp_col("n", "N", "int", symbol = "N"),
+    jaspNg::jasp_col("mean", "Mean", "number"),
+    jaspNg::jasp_col("sd", "SD", "number"),
+    jaspNg::jasp_col("se", "SE", "number"),
+    jaspNg::jasp_col("cv", "Coefficient of variation", "number")
+  ))
+  if (isTRUE(include_ranks)) {
+    cols <- c(cols, list(
+      jaspNg::jasp_col("mean_rank", "Mean Rank", "number"),
+      jaspNg::jasp_col("sum_rank", "Sum Rank", "number")
+    ))
+  }
+  if (isTRUE(include_cri)) {
+    cols <- c(cols, list(
+      jaspNg::jasp_col("ci_lo", "95% CrI Lower", "number"),
+      jaspNg::jasp_col("ci_hi", "95% CrI Upper", "number")
+    ))
+  }
+  cols
+}
+
+#' Emit Descriptives Interval Plot and/or Bar Plot via `jaspGraphsNg`.
+.emit_desc_and_bar_plots <- function(report, tag, plot_label, opts, groups, means,
+                                     desc_lo, desc_hi, bar_se = NULL, bar_lo = NULL, bar_hi = NULL,
+                                     group_label = "", value_label = plot_label,
+                                     ci_kind = "CI", connect_groups = TRUE,
+                                     reference_value = NULL, emit_bar = TRUE) {
+  if (isTRUE(opts$descriptives_plot)) {
+    spec <- jaspGraphsNg::jg_descriptives_interval(
+      groups          = groups,
+      estimates       = means,
+      ci_lower        = desc_lo,
+      ci_upper        = desc_hi,
+      group_label     = group_label,
+      value_label     = value_label,
+      interval_label  = sprintf("%d%% %s", as.integer(round(opts$descriptives_plot_ci_level * 100)), ci_kind),
+      connect_groups  = connect_groups,
+      reference_value = reference_value
+    )
+    report$plot(sprintf("plots/desc/%s", tag), sprintf("Descriptives Plot \u2014 %s", plot_label), spec)
+  }
+
+  if (isTRUE(emit_bar) && isTRUE(opts$bar_plot)) {
+    is_se <- identical(opts$bar_plot_error_type, "se")
+    lo <- if (is_se) means - bar_se else bar_lo
+    hi <- if (is_se) means + bar_se else bar_hi
+    spec <- jaspGraphsNg::jg_bar_plot(
+      groups          = groups,
+      estimates       = means,
+      ci_lower        = lo,
+      ci_upper        = hi,
+      group_label     = group_label,
+      value_label     = value_label,
+      interval_label  = if (is_se) "SE" else sprintf("%d%% %s", as.integer(round(opts$bar_plot_ci_level * 100)), ci_kind),
+      fix_zero        = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
+      reference_value = reference_value
+    )
+    report$plot(sprintf("plots/bar/%s", tag), sprintf("Bar Plot \u2014 %s", plot_label), spec)
+  }
 }

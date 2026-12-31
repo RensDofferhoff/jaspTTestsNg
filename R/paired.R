@@ -60,7 +60,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
     if (isTRUE(student)) {
       tt <- .one_sample_t_test(
         diffs, mu = 0, alt_r = alt_r, conf_level = m_ci_eff,
-        scale_extra = max(abs(mean(c1)), abs(mean(c2)))
+        scale_extra = max(abs(jaspStatsNg::js_safe_mean(c1)), abs(jaspStatsNg::js_safe_mean(c2)))
       )
       df_s <- tt$df
       t_stat <- tt$stat
@@ -74,7 +74,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
         d <- if (isTRUE(effect_size_correction)) {
           if (is.finite(r_cor)) sqrt(2 * max(0, 1 - r_cor) / n) * t_stat else NA_real_
         } else {
-          mean(diffs) / tt$sd
+          tt$diff / tt$sd
         }
         # Borenstein et al. (2009), Ch. 4, Eq. (4.28)
         se_d <- if (is.finite(d) && is.finite(r_cor)) {
@@ -95,8 +95,8 @@ TTestPairedOptions <- jaspNg::jasp_options(
         }
       }
 
-      ci_lo <- if (is.null(mean_ci_level) || isTRUE(tt$zero_var)) NA_real_ else if (identical(alt_r, "less")) -Inf else tt$conf_int[1L]
-      ci_hi <- if (is.null(mean_ci_level) || isTRUE(tt$zero_var)) NA_real_ else if (identical(alt_r, "greater")) Inf else tt$conf_int[2L]
+      ci_lo <- if (is.null(mean_ci_level) || isTRUE(tt$zero_var)) NA_real_ else tt$conf_int[1L]
+      ci_hi <- if (is.null(mean_ci_level) || isTRUE(tt$zero_var)) NA_real_ else tt$conf_int[2L]
 
       rows[[length(rows) + 1L]] <- list(
         test = "Student", stat = t_stat, zstat = NA_real_, df = df_s,
@@ -170,7 +170,7 @@ TTestPairedOptions <- jaspNg::jasp_options(
 ) %jasp% function(view, keep_row_ids, ci_level) {
   po <- .extract_pair(view, keep_row_ids = keep_row_ids)
   jaspGraphsNg::jg_qq_plot(
-    residuals  = po$diffs - mean(po$diffs),
+    residuals  = po$diffs - jaspStatsNg::js_safe_mean(po$diffs),
     row_ids    = po$row_ids,
     y_label    = "Standardized Residuals",
     ci_level   = ci_level,
@@ -242,15 +242,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
   }
 
   all_vars <- unique(unlist(pairs, use.names = FALSE))
-  keep_rids <- NULL
-  if (identical(opts$na_action, "listwise") && length(all_vars) > 2L) {
-    lw_df <- data$select(all_vars)$to_data_frame(include_row_id = TRUE)
-    ok_lw <- rep(TRUE, nrow(lw_df))
-    for (ci in seq_along(all_vars)) {
-      ok_lw <- ok_lw & is.finite(as.numeric(lw_df[[ci + 1L]]))
-    }
-    keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
-  }
+  keep_rids <- .listwise_row_ids(data, all_vars, na_action = opts$na_action, min_vars = 3L)
 
   mean_ci_lvl <- opts$mean_difference_ci_level
   es_ci_lvl   <- opts$effect_size_ci_level
@@ -405,14 +397,7 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
     }
     report$table(
       "descriptives", "Descriptives",
-      columns = list(
-        jaspNg::jasp_col("var", "", "string"),
-        jaspNg::jasp_col("n", "N", "int", symbol = "N"),
-        jaspNg::jasp_col("mean", "Mean", "number"),
-        jaspNg::jasp_col("sd", "SD", "number"),
-        jaspNg::jasp_col("se", "SE", "number"),
-        jaspNg::jasp_col("cv", "Coefficient of variation", "number")
-      ),
+      columns = .descriptives_table_cols(),
       rows = desc_rows
     )
   }
@@ -431,15 +416,19 @@ TTestPairedSamples <- jaspNg::jasp_analysis(
 
     if (isTRUE(opts$descriptives_plot)) {
       morey_hw <- jaspStatsNg::js_morey_ci(cbind(entry$po$c1, entry$po$c2), ci_level = desc_ci_lvl)
-      spec <- jaspGraphsNg::jg_descriptives_interval(
-        groups = groups, estimates = means,
-        ci_lower = means - morey_hw,
-        ci_upper = means + morey_hw,
-        group_label = "Measure", value_label = "Mean",
-        interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100))),
-        width = 420L, height = 300L
+      .emit_desc_and_bar_plots(
+        report      = report,
+        tag         = tag,
+        plot_label  = entry$pair_lbl,
+        opts        = opts,
+        groups      = groups,
+        means       = means,
+        desc_lo     = means - morey_hw,
+        desc_hi     = means + morey_hw,
+        group_label = "Measure",
+        value_label = "Mean",
+        emit_bar    = FALSE
       )
-      report$plot(sprintf("plots/desc/%s", tag), sprintf("Descriptives Plot \u2014 %s", entry$pair_lbl), spec)
     }
 
     if (isTRUE(opts$bar_plot)) {

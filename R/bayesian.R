@@ -60,27 +60,40 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
 ))
 
 .bayesian_student_step <- jaspNg::jasp_step(cache = "auto") %jasp%
-  function(t_val, n1, n2, independent, alternative,
-           effect_size_standardized, prior_width, informative_type,
-           cauchy_loc, cauchy_scale, t_loc, t_scale, t_df, norm_mean, norm_sd) {
+  function(t_val, n1, n2, independent, alternative, prior_args) {
     .compute_bayesian_student_bf(
       t_val = t_val, n1 = n1, n2 = n2, independent = independent,
-      alternative = alternative,
-      effect_size_standardized = effect_size_standardized,
-      prior_width = prior_width,
-      informative_type = informative_type,
-      cauchy_loc = cauchy_loc, cauchy_scale = cauchy_scale,
-      t_loc = t_loc, t_scale = t_scale, t_df = t_df,
-      norm_mean = norm_mean, norm_sd = norm_sd
+      alternative = alternative, prior_args = prior_args
     )
   }
+
+.bayesian_main_cols <- function(opts, is_wilcox, paired = FALSE) {
+  bf_lbl <- jaspBayesNg::jb_bf_header(opts$bayes_factor_type, opts$alternative)
+  cols <- if (isTRUE(paired)) {
+    list(
+      jaspNg::jasp_col("v1", "Measure 1", "string"),
+      jaspNg::jasp_col("v2", "Measure 2", "string")
+    )
+  } else {
+    list(jaspNg::jasp_col("var", "", "string"))
+  }
+  cols <- c(cols, list(jaspNg::jasp_col("bf", bf_lbl, "number")))
+  if (isTRUE(is_wilcox)) {
+    c(cols, list(
+      jaspNg::jasp_col("w", "W", "number", symbol = "W"),
+      jaspNg::jasp_col("rhat", "Rhat", "number")
+    ))
+  } else {
+    c(cols, list(jaspNg::jasp_col("error_pct", "error %", "number")))
+  }
+}
 
 .emit_bayesian_plots <- function(report, tag, label, opts, bf10, log_bf10,
                                  is_wilcox, t_val = NULL, n1 = NULL, n2 = 0,
                                  independent = FALSE,
                                  wilcox_samples = NULL, wilcox_curve = NULL,
                                  seq_x = NULL, seq_y = NULL, seq_g = NULL, seq_lvls = NULL) {
-  hyp <- .jg_hyp(opts$alternative)
+  hyp <- jaspBayesNg::jb_normalize_hypothesis(opts$alternative)
   bf_type <- opts$bayes_factor_type
   pp_ci <- opts$prior_and_posterior_plot_ci_level
 
@@ -91,16 +104,7 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
       .compute_student_prior_posterior(
         t_val = t_val, n1 = n1, n2 = n2, independent = independent,
         alternative = opts$alternative, ci_level = pp_ci,
-        effect_size_standardized = opts$effect_size_standardized,
-        prior_width = opts$prior_width,
-        informative_type = opts$informative_standardized_effect_size,
-        cauchy_loc = opts$informative_cauchy_location,
-        cauchy_scale = opts$informative_cauchy_scale,
-        t_loc = opts$informative_t_location,
-        t_scale = opts$informative_t_scale,
-        t_df = opts$informative_t_df,
-        norm_mean = opts$informative_normal_mean,
-        norm_sd = opts$informative_normal_std
+        prior_args = .normalize_prior_args(opts)
       )
     }
     spec <- jaspGraphsNg::jg_prior_and_posterior(
@@ -153,7 +157,7 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
       rs <- c(rob$rscale, ur)
       lbfs <- c(rob$log_bf10, as.numeric(log_bf10))
       ord <- order(rs)
-      rob <- list(rscale = rs[ord], log_bf10 = lbfs[ord], bf10 = exp(lbfs[ord]))
+      rob <- list(rscale = rs[ord], log_bf10 = lbfs[ord], bf10 = jaspBayesNg::jb_safe_exp(lbfs[ord]))
     }
     if (length(rob$rscale) >= 2L) {
       spec <- jaspGraphsNg::jg_bf_robustness(
@@ -198,75 +202,25 @@ TTestBayesianOneSampleOptions <- .bayesian_common_options(list(
   }
 
   if (isTRUE(opts$bf_sequential_plot) && !isTRUE(is_wilcox)) {
-    pa <- .normalize_prior_args(opts)
-    seq_res <- if (isTRUE(independent)) {
-      .bf_sequential_ind_step(
-        seq_y, seq_g, seq_lvls, opts$alternative,
-        effect_size_standardized = pa$effect_size_standardized,
-        prior_width = pa$prior_width,
-        informative_type = pa$informative_type,
-        cauchy_loc = pa$cauchy_loc,
-        cauchy_scale = pa$cauchy_scale,
-        t_loc = pa$t_loc,
-        t_scale = pa$t_scale,
-        t_df = pa$t_df,
-        norm_mean = pa$norm_mean,
-        norm_sd = pa$norm_sd
-      )
-    } else {
-      .bf_sequential_one_step(
-        seq_x, opts$alternative,
-        effect_size_standardized = pa$effect_size_standardized,
-        prior_width = pa$prior_width,
-        informative_type = pa$informative_type,
-        cauchy_loc = pa$cauchy_loc,
-        cauchy_scale = pa$cauchy_scale,
-        t_loc = pa$t_loc,
-        t_scale = pa$t_scale,
-        t_df = pa$t_df,
-        norm_mean = pa$norm_mean,
-        norm_sd = pa$norm_sd
-      )
+    run_seq <- function(prior_args) {
+      if (isTRUE(independent)) {
+        .bf_sequential_ind_step(seq_y, seq_g, seq_lvls, opts$alternative, prior_args)
+      } else {
+        .bf_sequential_one_step(seq_x, opts$alternative, prior_args)
+      }
     }
+    seq_res <- run_seq(.normalize_prior_args(opts))
     if (length(seq_res$n) >= 2L) {
-      rob_curves <- NULL
-      if (isTRUE(opts$bf_sequential_plot_robustness) && identical(opts$effect_size_standardized, "default")) {
-        run_seq_w <- function(w) {
-          pa_w <- .normalize_prior_args(opts, effect_size_standardized = "default", prior_width = w)
-          if (isTRUE(independent)) {
-            .bf_sequential_ind_step(
-              seq_y, seq_g, seq_lvls, opts$alternative,
-              effect_size_standardized = pa_w$effect_size_standardized,
-              prior_width = pa_w$prior_width,
-              informative_type = pa_w$informative_type,
-              cauchy_loc = pa_w$cauchy_loc,
-              cauchy_scale = pa_w$cauchy_scale,
-              t_loc = pa_w$t_loc,
-              t_scale = pa_w$t_scale,
-              t_df = pa_w$t_df,
-              norm_mean = pa_w$norm_mean,
-              norm_sd = pa_w$norm_sd
-            )
-          } else {
-            .bf_sequential_one_step(
-              seq_x, opts$alternative,
-              effect_size_standardized = pa_w$effect_size_standardized,
-              prior_width = pa_w$prior_width,
-              informative_type = pa_w$informative_type,
-              cauchy_loc = pa_w$cauchy_loc,
-              cauchy_scale = pa_w$cauchy_scale,
-              t_loc = pa_w$t_loc,
-              t_scale = pa_w$t_scale,
-              t_df = pa_w$t_df,
-              norm_mean = pa_w$norm_mean,
-              norm_sd = pa_w$norm_sd
-            )
-          }
-        }
-        rob_curves <- stats::setNames(
-          list(run_seq_w(1.0), run_seq_w(sqrt(2.0))),
+      rob_curves <- if (isTRUE(opts$bf_sequential_plot_robustness) && identical(opts$effect_size_standardized, "default")) {
+        stats::setNames(
+          list(
+            run_seq(.normalize_prior_args(opts, effect_size_standardized = "default", prior_width = 1.0)),
+            run_seq(.normalize_prior_args(opts, effect_size_standardized = "default", prior_width = sqrt(2.0)))
+          ),
           c("Wide (r = 1)", "Ultrawide (r = \u221a2)")
         )
+      } else {
+        NULL
       }
       spec <- jaspGraphsNg::jg_bf_sequential(
         n                 = seq_res$n,
@@ -305,33 +259,14 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
     return(report)
   }
 
-  keep_rids <- NULL
-  if (identical(opts$na_action, "listwise") && length(opts$dependent) > 1L) {
-    lw_df <- data$select(c(opts$dependent, opts$group))$to_data_frame(include_row_id = TRUE)
-    ok_lw <- !is.na(lw_df[[ncol(lw_df)]])
-    for (ci in seq_len(length(opts$dependent))) ok_lw <- ok_lw & is.finite(as.numeric(lw_df[[ci + 1L]]))
-    keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
-  }
+  keep_rids <- .listwise_row_ids(data, opts$dependent, group_var = opts$group, na_action = opts$na_action)
 
   is_wilcox <- identical(opts$test, "wilcoxon")
   pa <- .normalize_prior_args(opts)
   grp_lbl <- data$display_name(opts$group)
   desc_ci_lvl <- opts$descriptives_plot_ci_level
   bar_ci_lvl  <- opts$bar_plot_ci_level
-
-  bf_lbl <- .bf_col_label(opts$bayes_factor_type, opts$alternative)
-  main_cols <- list(
-    jaspNg::jasp_col("var", "", "string"),
-    jaspNg::jasp_col("bf", bf_lbl, "number")
-  )
-  if (is_wilcox) {
-    main_cols <- c(main_cols, list(
-      jaspNg::jasp_col("w", "W", "number", symbol = "W"),
-      jaspNg::jasp_col("rhat", "Rhat", "number")
-    ))
-  } else {
-    main_cols <- c(main_cols, list(jaspNg::jasp_col("error_pct", "error %", "number")))
-  }
+  main_cols <- .bayesian_main_cols(opts, is_wilcox, paired = FALSE)
 
   main_rows <- list()
   desc_rows <- list()
@@ -369,17 +304,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
       t_val <- .two_sample_t_test(sp$g1, sp$g2, var_equal = TRUE)$stat
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = n2, independent = TRUE,
-        alternative = opts$alternative,
-        effect_size_standardized = pa$effect_size_standardized,
-        prior_width = pa$prior_width,
-        informative_type = pa$informative_type,
-        cauchy_loc = pa$cauchy_loc,
-        cauchy_scale = pa$cauchy_scale,
-        t_loc = pa$t_loc,
-        t_scale = pa$t_scale,
-        t_df = pa$t_df,
-        norm_mean = pa$norm_mean,
-        norm_sd = pa$norm_sd
+        alternative = opts$alternative, prior_args = pa
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
@@ -417,17 +342,7 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
   if (isTRUE(opts$descriptives)) {
     report$table(
       "group_descriptives", "Group Descriptives",
-      columns = list(
-        jaspNg::jasp_col("var", "", "string", combine_above = TRUE),
-        jaspNg::jasp_col("group", grp_lbl, "string"),
-        jaspNg::jasp_col("n", "N", "int", symbol = "N"),
-        jaspNg::jasp_col("mean", "Mean", "number"),
-        jaspNg::jasp_col("sd", "SD", "number"),
-        jaspNg::jasp_col("se", "SE", "number"),
-        jaspNg::jasp_col("cv", "Coefficient of variation", "number"),
-        jaspNg::jasp_col("ci_lo", "95% CrI Lower", "number"),
-        jaspNg::jasp_col("ci_hi", "95% CrI Upper", "number")
-      ),
+      columns = .descriptives_table_cols(group_label = grp_lbl, include_cri = TRUE),
       rows = desc_rows
     )
   }
@@ -442,34 +357,25 @@ TTestBayesianIndependentSamples <- jaspNg::jasp_analysis(
       seq_y = e$sp$y, seq_g = e$sp$g, seq_lvls = e$sp$levels
     )
 
-    d1 <- .vec_descriptives(e$sp$g1, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
-    d2 <- .vec_descriptives(e$sp$g2, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
-    groups <- e$sp$levels
-    means <- c(d1$mean, d2$mean)
-
-    if (isTRUE(opts$descriptives_plot)) {
-      spec <- jaspGraphsNg::jg_descriptives_interval(
-        groups = groups, estimates = means,
-        ci_lower = c(d1$ci_lo, d2$ci_lo), ci_upper = c(d1$ci_hi, d2$ci_hi),
-        group_label = grp_lbl, value_label = e$label,
-        interval_label = sprintf("%d%% CrI", as.integer(round(desc_ci_lvl * 100)))
+    if (isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)) {
+      d1 <- .vec_descriptives(e$sp$g1, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      d2 <- .vec_descriptives(e$sp$g2, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      .emit_desc_and_bar_plots(
+        report      = report,
+        tag         = dep,
+        plot_label  = e$label,
+        opts        = opts,
+        groups      = e$sp$levels,
+        means       = c(d1$mean, d2$mean),
+        desc_lo     = c(d1$ci_lo, d2$ci_lo),
+        desc_hi     = c(d1$ci_hi, d2$ci_hi),
+        bar_se      = c(d1$se, d2$se),
+        bar_lo      = c(d1$bar_ci_lo, d2$bar_ci_lo),
+        bar_hi      = c(d1$bar_ci_hi, d2$bar_ci_hi),
+        group_label = grp_lbl,
+        value_label = e$label,
+        ci_kind     = "CrI"
       )
-      report$plot(sprintf("plots/desc/%s", dep), sprintf("Descriptives Plot \u2014 %s", e$label), spec)
-    }
-
-    if (isTRUE(opts$bar_plot)) {
-      if (identical(opts$bar_plot_error_type, "se")) {
-        lo <- means - c(d1$se, d2$se); hi <- means + c(d1$se, d2$se)
-      } else {
-        lo <- c(d1$bar_ci_lo, d2$bar_ci_lo); hi <- c(d1$bar_ci_hi, d2$bar_ci_hi)
-      }
-      spec <- jaspGraphsNg::jg_bar_plot(
-        groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
-        group_label = grp_lbl, value_label = e$label,
-        interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CrI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero)
-      )
-      report$plot(sprintf("plots/bar/%s", dep), sprintf("Bar Plot \u2014 %s", e$label), spec)
     }
 
     if (isTRUE(opts$raincloud_plot)) {
@@ -511,33 +417,13 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
   }
 
   all_vars <- unique(unlist(pairs, use.names = FALSE))
-  keep_rids <- NULL
-  if (identical(opts$na_action, "listwise") && length(all_vars) > 2L) {
-    lw_df <- data$select(all_vars)$to_data_frame(include_row_id = TRUE)
-    ok_lw <- rep(TRUE, nrow(lw_df))
-    for (ci in seq_along(all_vars)) ok_lw <- ok_lw & is.finite(as.numeric(lw_df[[ci + 1L]]))
-    keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
-  }
+  keep_rids <- .listwise_row_ids(data, all_vars, na_action = opts$na_action, min_vars = 3L)
 
   is_wilcox <- identical(opts$test, "wilcoxon")
   pa <- .normalize_prior_args(opts)
   desc_ci_lvl <- opts$descriptives_plot_ci_level
   bar_ci_lvl  <- opts$bar_plot_ci_level
-
-  bf_lbl <- .bf_col_label(opts$bayes_factor_type, opts$alternative)
-  main_cols <- list(
-    jaspNg::jasp_col("v1", "Measure 1", "string"),
-    jaspNg::jasp_col("v2", "Measure 2", "string"),
-    jaspNg::jasp_col("bf", bf_lbl, "number")
-  )
-  if (is_wilcox) {
-    main_cols <- c(main_cols, list(
-      jaspNg::jasp_col("w", "W", "number", symbol = "W"),
-      jaspNg::jasp_col("rhat", "Rhat", "number")
-    ))
-  } else {
-    main_cols <- c(main_cols, list(jaspNg::jasp_col("error_pct", "error %", "number")))
-  }
+  main_cols <- .bayesian_main_cols(opts, is_wilcox, paired = TRUE)
 
   main_rows <- list()
   per_pair  <- list()
@@ -572,20 +458,13 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
         wilcox_samples = mc$delta_samples, wilcox_curve = wbf
       )
     } else {
-      t_val <- .one_sample_t_test(po$diffs, mu = 0, scale_extra = max(abs(mean(po$c1)), abs(mean(po$c2))))$stat
+      t_val <- .one_sample_t_test(
+        po$diffs, mu = 0,
+        scale_extra = max(abs(jaspStatsNg::js_safe_mean(po$c1)), abs(jaspStatsNg::js_safe_mean(po$c2)))
+      )$stat
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = 0, independent = FALSE,
-        alternative = opts$alternative,
-        effect_size_standardized = pa$effect_size_standardized,
-        prior_width = pa$prior_width,
-        informative_type = pa$informative_type,
-        cauchy_loc = pa$cauchy_loc,
-        cauchy_scale = pa$cauchy_scale,
-        t_loc = pa$t_loc,
-        t_scale = pa$t_scale,
-        t_df = pa$t_df,
-        norm_mean = pa$norm_mean,
-        norm_sd = pa$norm_sd
+        alternative = opts$alternative, prior_args = pa
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         v1 = lbl1, v2 = lbl2,
@@ -622,16 +501,7 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
     }
     report$table(
       "descriptives", "Descriptives",
-      columns = list(
-        jaspNg::jasp_col("var", "", "string"),
-        jaspNg::jasp_col("n", "N", "int", symbol = "N"),
-        jaspNg::jasp_col("mean", "Mean", "number"),
-        jaspNg::jasp_col("sd", "SD", "number"),
-        jaspNg::jasp_col("se", "SE", "number"),
-        jaspNg::jasp_col("cv", "Coefficient of variation", "number"),
-        jaspNg::jasp_col("ci_lo", "95% CrI Lower", "number"),
-        jaspNg::jasp_col("ci_hi", "95% CrI Upper", "number")
-      ),
+      columns = .descriptives_table_cols(include_cri = TRUE),
       rows = desc_rows
     )
   }
@@ -647,37 +517,31 @@ TTestBayesianPairedSamples <- jaspNg::jasp_analysis(
       seq_x = e$po$diffs
     )
 
-    d1 <- .vec_descriptives(e$po$c1, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
-    d2 <- .vec_descriptives(e$po$c2, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
-    mhw <- jaspStatsNg::js_morey_ci(cbind(e$po$c1, e$po$c2), ci_level = desc_ci_lvl)
-    groups <- c(e$lbl1, e$lbl2)
-    means <- c(d1$mean, d2$mean)
-
-    if (isTRUE(opts$descriptives_plot)) {
-      spec <- jaspGraphsNg::jg_descriptives_interval(
-        groups = groups, estimates = means,
-        ci_lower = means - mhw, ci_upper = means + mhw,
-        group_label = "Measure", value_label = "Mean",
-        interval_label = sprintf("%d%% CrI", as.integer(round(desc_ci_lvl * 100))),
-        width = 420L, height = 300L
-      )
-      report$plot(sprintf("plots/desc/%s", tag), sprintf("Descriptives Plot \u2014 %s", e$pair_lbl), spec)
-    }
-
-    if (isTRUE(opts$bar_plot)) {
-      if (identical(opts$bar_plot_error_type, "se")) {
-        lo <- means - c(d1$se, d2$se); hi <- means + c(d1$se, d2$se)
+    if (isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)) {
+      d1 <- .vec_descriptives(e$po$c1, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      d2 <- .vec_descriptives(e$po$c2, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      means <- c(d1$mean, d2$mean)
+      mhw <- if (isTRUE(opts$descriptives_plot)) {
+        jaspStatsNg::js_morey_ci(cbind(e$po$c1, e$po$c2), ci_level = desc_ci_lvl)
       } else {
-        lo <- c(d1$bar_ci_lo, d2$bar_ci_lo); hi <- c(d1$bar_ci_hi, d2$bar_ci_hi)
+        c(NA_real_, NA_real_)
       }
-      spec <- jaspGraphsNg::jg_bar_plot(
-        groups = groups, estimates = means, ci_lower = lo, ci_upper = hi,
-        group_label = "Measure", value_label = "Mean",
-        interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CrI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
-        width = 420L, height = 300L
+      .emit_desc_and_bar_plots(
+        report      = report,
+        tag         = tag,
+        plot_label  = e$pair_lbl,
+        opts        = opts,
+        groups      = c(e$lbl1, e$lbl2),
+        means       = means,
+        desc_lo     = means - mhw,
+        desc_hi     = means + mhw,
+        bar_se      = c(d1$se, d2$se),
+        bar_lo      = c(d1$bar_ci_lo, d2$bar_ci_lo),
+        bar_hi      = c(d1$bar_ci_hi, d2$bar_ci_hi),
+        group_label = "Measure",
+        value_label = "Mean",
+        ci_kind     = "CrI"
       )
-      report$plot(sprintf("plots/bar/%s", tag), sprintf("Bar Plot \u2014 %s", e$pair_lbl), spec)
     }
 
     if (isTRUE(opts$raincloud_plot)) {
@@ -724,32 +588,13 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
     return(report)
   }
 
-  keep_rids <- NULL
-  if (identical(opts$na_action, "listwise") && length(opts$dependent) > 1L) {
-    lw_df <- data$select(opts$dependent)$to_data_frame(include_row_id = TRUE)
-    ok_lw <- rep(TRUE, nrow(lw_df))
-    for (ci in seq_along(opts$dependent)) ok_lw <- ok_lw & is.finite(as.numeric(lw_df[[ci + 1L]]))
-    keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
-  }
+  keep_rids <- .listwise_row_ids(data, opts$dependent, na_action = opts$na_action)
 
   is_wilcox <- identical(opts$test, "wilcoxon")
   pa <- .normalize_prior_args(opts)
   desc_ci_lvl <- opts$descriptives_plot_ci_level
   bar_ci_lvl  <- opts$bar_plot_ci_level
-
-  bf_lbl <- .bf_col_label(opts$bayes_factor_type, opts$alternative)
-  main_cols <- list(
-    jaspNg::jasp_col("var", "", "string"),
-    jaspNg::jasp_col("bf", bf_lbl, "number")
-  )
-  if (is_wilcox) {
-    main_cols <- c(main_cols, list(
-      jaspNg::jasp_col("w", "W", "number", symbol = "W"),
-      jaspNg::jasp_col("rhat", "Rhat", "number")
-    ))
-  } else {
-    main_cols <- c(main_cols, list(jaspNg::jasp_col("error_pct", "error %", "number")))
-  }
+  main_cols <- .bayesian_main_cols(opts, is_wilcox, paired = FALSE)
 
   main_rows <- list()
   desc_rows <- list()
@@ -787,17 +632,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
       t_val <- .one_sample_t_test(vo$x, mu = opts$test_value)$stat
       br <- .bayesian_student_step(
         t_val = t_val, n1 = n1, n2 = 0, independent = FALSE,
-        alternative = opts$alternative,
-        effect_size_standardized = pa$effect_size_standardized,
-        prior_width = pa$prior_width,
-        informative_type = pa$informative_type,
-        cauchy_loc = pa$cauchy_loc,
-        cauchy_scale = pa$cauchy_scale,
-        t_loc = pa$t_loc,
-        t_scale = pa$t_scale,
-        t_df = pa$t_df,
-        norm_mean = pa$norm_mean,
-        norm_sd = pa$norm_sd
+        alternative = opts$alternative, prior_args = pa
       )
       main_rows[[length(main_rows) + 1L]] <- list(
         var = dep_lbl,
@@ -831,16 +666,7 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
   if (isTRUE(opts$descriptives)) {
     report$table(
       "descriptives", "Descriptives",
-      columns = list(
-        jaspNg::jasp_col("var", "", "string"),
-        jaspNg::jasp_col("n", "N", "int", symbol = "N"),
-        jaspNg::jasp_col("mean", "Mean", "number"),
-        jaspNg::jasp_col("sd", "SD", "number"),
-        jaspNg::jasp_col("se", "SE", "number"),
-        jaspNg::jasp_col("cv", "Coefficient of variation", "number"),
-        jaspNg::jasp_col("ci_lo", "95% CrI Lower", "number"),
-        jaspNg::jasp_col("ci_hi", "95% CrI Upper", "number")
-      ),
+      columns = .descriptives_table_cols(include_cri = TRUE),
       rows = desc_rows
     )
   }
@@ -855,34 +681,26 @@ TTestBayesianOneSample <- jaspNg::jasp_analysis(
       seq_x = e$shifted
     )
 
-    d <- .vec_descriptives(e$vo$x, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
-    if (isTRUE(opts$descriptives_plot)) {
-      spec <- jaspGraphsNg::jg_descriptives_interval(
-        groups = e$label, estimates = d$mean, ci_lower = d$ci_lo, ci_upper = d$ci_hi,
-        group_label = "", value_label = e$label,
-        interval_label = sprintf("%d%% CrI", as.integer(round(desc_ci_lvl * 100))),
-        connect_groups = FALSE,
-        reference_value = opts$test_value,
-        width = 420L, height = 300L
+    if (isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)) {
+      d <- .vec_descriptives(e$vo$x, ci_level = desc_ci_lvl, bar_ci_level = bar_ci_lvl)
+      .emit_desc_and_bar_plots(
+        report          = report,
+        tag             = dep,
+        plot_label      = e$label,
+        opts            = opts,
+        groups          = e$label,
+        means           = d$mean,
+        desc_lo         = d$ci_lo,
+        desc_hi         = d$ci_hi,
+        bar_se          = d$se,
+        bar_lo          = d$bar_ci_lo,
+        bar_hi          = d$bar_ci_hi,
+        group_label     = "",
+        value_label     = e$label,
+        ci_kind         = "CrI",
+        connect_groups  = FALSE,
+        reference_value = opts$test_value
       )
-      report$plot(sprintf("plots/desc/%s", dep), sprintf("Descriptives Plot \u2014 %s", e$label), spec)
-    }
-
-    if (isTRUE(opts$bar_plot)) {
-      if (identical(opts$bar_plot_error_type, "se")) {
-        lo <- d$mean - d$se; hi <- d$mean + d$se
-      } else {
-        lo <- d$bar_ci_lo; hi <- d$bar_ci_hi
-      }
-      spec <- jaspGraphsNg::jg_bar_plot(
-        groups = e$label, estimates = d$mean, ci_lower = lo, ci_upper = hi,
-        group_label = "", value_label = e$label,
-        interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CrI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
-        reference_value = opts$test_value,
-        width = 420L, height = 300L
-      )
-      report$plot(sprintf("plots/bar/%s", dep), sprintf("Bar Plot \u2014 %s", e$label), spec)
     }
 
     if (isTRUE(opts$raincloud_plot)) {

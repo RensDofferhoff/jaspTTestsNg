@@ -141,20 +141,30 @@
   list(bf = as.numeric(bf), error = NA_real_)
 }
 
+.default_prior_args <- function(prior_width = sqrt(0.5)) {
+  list(
+    effect_size_standardized = "default",
+    prior_width              = prior_width,
+    informative_type         = NULL,
+    cauchy_loc               = NULL,
+    cauchy_scale             = NULL,
+    t_loc                    = NULL,
+    t_scale                  = NULL,
+    t_df                     = NULL,
+    norm_mean                = NULL,
+    norm_sd                  = NULL
+  )
+}
+
 #' Compute Bayesian Student t-test BF10 matching Classic `jaspTTests::.generalTtestBF`.
 .compute_bayesian_student_bf <- function(t_val, n1, n2 = 0, independent = FALSE,
                                          alternative = "twoSided",
-                                         effect_size_standardized = "default",
-                                         prior_width = sqrt(0.5),
-                                         informative_type = "cauchy",
-                                         cauchy_loc = 0, cauchy_scale = sqrt(0.5),
-                                         t_loc = 0, t_scale = sqrt(0.5), t_df = 1,
-                                         norm_mean = 0, norm_sd = sqrt(0.5)) {
+                                         prior_args = .default_prior_args()) {
   if (!is.finite(t_val)) {
     return(list(bf10 = NA_real_, log_bf10 = NA_real_, error_pct = NA_real_, method = "non-finite-t"))
   }
   one_sided <- .one_sided_code(alternative)
-  if (identical(effect_size_standardized, "default")) {
+  if (identical(prior_args$effect_size_standardized, "default")) {
     null_iv <- if (isFALSE(one_sided)) c(-Inf, Inf)
                else if (identical(one_sided, "right")) c(0, Inf)
                else c(-Inf, 0)
@@ -165,34 +175,34 @@
       t = t_val,
       n1 = as.numeric(n1),
       n2 = if (isTRUE(independent)) as.numeric(n2) else 0,
-      rscale = prior_width,
+      rscale = prior_args$prior_width,
       nullInterval = null_iv
     )
     list(
-      bf10      = as.numeric(exp(bf_obj$bf)),
+      bf10      = jaspBayesNg::jb_safe_exp(bf_obj$bf),
       log_bf10  = as.numeric(bf_obj$bf),
       error_pct = as.numeric(100 * bf_obj$properror),
       method    = as.character(bf_obj$method %||% "")
     )
-  } else if (identical(informative_type, "cauchy")) {
+  } else if (identical(prior_args$informative_type, "cauchy")) {
     r <- .bf10_t_exact(
       t = t_val, n1 = n1, n2 = if (isTRUE(independent)) n2 else NULL,
       one_sided = one_sided, independent = independent,
-      prior_location = cauchy_loc, prior_scale = cauchy_scale, prior_df = 1
+      prior_location = prior_args$cauchy_loc, prior_scale = prior_args$cauchy_scale, prior_df = 1
     )
     list(bf10 = r$bf, log_bf10 = log(r$bf), error_pct = 100 * r$error, method = "informed-cauchy")
-  } else if (identical(informative_type, "t")) {
+  } else if (identical(prior_args$informative_type, "t")) {
     r <- .bf10_t_exact(
       t = t_val, n1 = n1, n2 = if (isTRUE(independent)) n2 else NULL,
       one_sided = one_sided, independent = independent,
-      prior_location = t_loc, prior_scale = t_scale, prior_df = t_df
+      prior_location = prior_args$t_loc, prior_scale = prior_args$t_scale, prior_df = prior_args$t_df
     )
     list(bf10 = r$bf, log_bf10 = log(r$bf), error_pct = 100 * r$error, method = "informed-t")
   } else {
     r <- .bf10_normal_exact(
       t = t_val, n1 = n1, n2 = if (isTRUE(independent)) n2 else NULL,
       one_sided = one_sided, independent = independent,
-      prior_mean = norm_mean, prior_sd = norm_sd
+      prior_mean = prior_args$norm_mean, prior_sd = prior_args$norm_sd
     )
     list(bf10 = r$bf, log_bf10 = log(r$bf), error_pct = NA_real_, method = "informed-normal")
   }
@@ -200,22 +210,20 @@
 
 # ---- Prior & Posterior curves + quantiles (fast vectorized trapezoid on adaptive grid) ----
 
-.prior_density_vec <- function(delta, alternative, effect_size_standardized, prior_width,
-                               informative_type, cauchy_loc, cauchy_scale,
-                               t_loc, t_scale, t_df, norm_mean, norm_sd) {
+.prior_density_vec <- function(delta, alternative, prior_args) {
   one_sided <- .one_sided_code(alternative)
-  is_def <- identical(effect_size_standardized, "default")
-  if (is_def || identical(informative_type, "cauchy")) {
-    loc <- if (is_def) 0 else cauchy_loc
-    sc  <- if (is_def) prior_width else cauchy_scale
+  is_def <- identical(prior_args$effect_size_standardized, "default")
+  if (is_def || identical(prior_args$informative_type, "cauchy")) {
+    loc <- if (is_def) 0 else prior_args$cauchy_loc
+    sc  <- if (is_def) prior_args$prior_width else prior_args$cauchy_scale
     d <- .dtss(delta, mu_delta = loc, r = sc, kappa = 1)
     area_left <- stats::pt(-loc / sc, df = 1)
-  } else if (identical(informative_type, "t")) {
-    d <- .dtss(delta, mu_delta = t_loc, r = t_scale, kappa = t_df)
-    area_left <- stats::pt(-t_loc / t_scale, df = t_df)
+  } else if (identical(prior_args$informative_type, "t")) {
+    d <- .dtss(delta, mu_delta = prior_args$t_loc, r = prior_args$t_scale, kappa = prior_args$t_df)
+    area_left <- stats::pt(-prior_args$t_loc / prior_args$t_scale, df = prior_args$t_df)
   } else {
-    d <- stats::dnorm(delta, mean = norm_mean, sd = norm_sd)
-    area_left <- stats::pnorm(0, mean = norm_mean, sd = norm_sd)
+    d <- stats::dnorm(delta, mean = prior_args$norm_mean, sd = prior_args$norm_sd)
+    area_left <- stats::pnorm(0, mean = prior_args$norm_mean, sd = prior_args$norm_sd)
   }
   if (identical(one_sided, "right")) {
     d <- ifelse(delta < 0, 0, d / max(1e-15, 1 - area_left))
@@ -228,12 +236,7 @@
 
 .compute_student_prior_posterior <- function(t_val, n1, n2 = 0, independent = FALSE,
                                              alternative = "twoSided", ci_level = 0.95,
-                                             effect_size_standardized = "default",
-                                             prior_width = sqrt(0.5),
-                                             informative_type = "cauchy",
-                                             cauchy_loc = 0, cauchy_scale = sqrt(0.5),
-                                             t_loc = 0, t_scale = sqrt(0.5), t_df = 1,
-                                             norm_mean = 0, norm_sd = sqrt(0.5)) {
+                                             prior_args = .default_prior_args()) {
   neff <- if (isTRUE(independent)) (n1 * n2) / (n1 + n2) else n1
   nu   <- if (isTRUE(independent)) n1 + n2 - 2 else n1 - 1
   d_hat <- t_val / sqrt(neff)
@@ -256,10 +259,7 @@
   )))
   int_grid <- int_grid[int_grid >= int_lo & int_grid <= int_hi]
 
-  prior_int <- .prior_density_vec(
-    int_grid, alternative, effect_size_standardized, prior_width,
-    informative_type, cauchy_loc, cauchy_scale, t_loc, t_scale, t_df, norm_mean, norm_sd
-  )
+  prior_int <- .prior_density_vec(int_grid, alternative, prior_args)
   log_lik_int <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * int_grid, log = TRUE))
   log_unnorm_int <- ifelse(prior_int > 0 & is.finite(log_lik_int), log_lik_int + log(prior_int), -Inf)
   m_log <- max(log_unnorm_int)
@@ -285,16 +285,16 @@
 
   # Step 2: Canonical display window shared with Python `jasp_ttests`
   ci_span <- if (is.finite(ci_lo) && is.finite(ci_hi)) max(ci_hi - ci_lo, 0.1) else 0.5
-  if (identical(effect_size_standardized, "default")) {
+  if (identical(prior_args$effect_size_standardized, "default")) {
     pr_lo <- -2.5
     pr_hi <- 2.5
   } else {
-    p_loc <- if (identical(informative_type, "cauchy")) cauchy_loc
-             else if (identical(informative_type, "t")) t_loc
-             else norm_mean
-    p_sc  <- if (identical(informative_type, "cauchy")) cauchy_scale
-             else if (identical(informative_type, "t")) t_scale
-             else norm_sd
+    p_loc <- if (identical(prior_args$informative_type, "cauchy")) prior_args$cauchy_loc
+             else if (identical(prior_args$informative_type, "t")) prior_args$t_loc
+             else prior_args$norm_mean
+    p_sc  <- if (identical(prior_args$informative_type, "cauchy")) prior_args$cauchy_scale
+             else if (identical(prior_args$informative_type, "t")) prior_args$t_scale
+             else prior_args$norm_sd
     pr_lo <- min(-2.5, p_loc - 2.0 * p_sc)
     pr_hi <- max(2.5, p_loc + 2.0 * p_sc)
   }
@@ -313,10 +313,7 @@
     seq(lo_x, hi_x, length.out = 260L),
     ci_seg
   )))
-  prior_y <- .prior_density_vec(
-    x_grid, alternative, effect_size_standardized, prior_width,
-    informative_type, cauchy_loc, cauchy_scale, t_loc, t_scale, t_df, norm_mean, norm_sd
-  )
+  prior_y <- .prior_density_vec(x_grid, alternative, prior_args)
   log_lik <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * x_grid, log = TRUE))
   log_unnorm <- ifelse(prior_y > 0 & is.finite(log_lik), log_lik + log(prior_y), -Inf)
   unnorm <- if (is.finite(m_log)) exp(log_unnorm - m_log) else rep(0, length(x_grid))
@@ -408,33 +405,21 @@
 .normalize_prior_args <- function(opts, effect_size_standardized = opts$effect_size_standardized,
                                   prior_width = opts$prior_width) {
   if (identical(effect_size_standardized, "default")) {
-    list(
-      effect_size_standardized = "default",
-      prior_width              = prior_width,
-      informative_type         = NULL,
-      cauchy_loc               = NULL,
-      cauchy_scale             = NULL,
-      t_loc                    = NULL,
-      t_scale                  = NULL,
-      t_df                     = NULL,
-      norm_mean                = NULL,
-      norm_sd                  = NULL
-    )
-  } else {
-    itype <- opts$informative_standardized_effect_size
-    list(
-      effect_size_standardized = effect_size_standardized,
-      prior_width              = NULL,
-      informative_type         = itype,
-      cauchy_loc               = if (identical(itype, "cauchy")) opts$informative_cauchy_location else NULL,
-      cauchy_scale             = if (identical(itype, "cauchy")) opts$informative_cauchy_scale else NULL,
-      t_loc                    = if (identical(itype, "t")) opts$informative_t_location else NULL,
-      t_scale                  = if (identical(itype, "t")) opts$informative_t_scale else NULL,
-      t_df                     = if (identical(itype, "t")) opts$informative_t_df else NULL,
-      norm_mean                = if (identical(itype, "normal")) opts$informative_normal_mean else NULL,
-      norm_sd                  = if (identical(itype, "normal")) opts$informative_normal_std else NULL
-    )
+    return(.default_prior_args(prior_width))
   }
+  itype <- opts$informative_standardized_effect_size
+  list(
+    effect_size_standardized = effect_size_standardized,
+    prior_width              = NULL,
+    informative_type         = itype,
+    cauchy_loc               = if (identical(itype, "cauchy")) opts$informative_cauchy_location else NULL,
+    cauchy_scale             = if (identical(itype, "cauchy")) opts$informative_cauchy_scale else NULL,
+    t_loc                    = if (identical(itype, "t")) opts$informative_t_location else NULL,
+    t_scale                  = if (identical(itype, "t")) opts$informative_t_scale else NULL,
+    t_df                     = if (identical(itype, "t")) opts$informative_t_df else NULL,
+    norm_mean                = if (identical(itype, "normal")) opts$informative_normal_mean else NULL,
+    norm_sd                  = if (identical(itype, "normal")) opts$informative_normal_std else NULL
+  )
 }
 
 .rank_sum_gibbs_impl <- function(g1, g2, n_samples = 1000L, rscale = sqrt(0.5), seed = NULL) {
@@ -596,9 +581,8 @@
     d_prior0 <- exp(log_prior0)
 
     if (!is.null(rb_log_d0) && length(rb_log_d0) > 0L) {
-      m_max <- max(rb_log_d0)
-      log_d_post0 <- m_max + log(mean(exp(rb_log_d0 - m_max)))
-      d_post0 <- exp(log_d_post0)
+      log_d_post0 <- jaspBayesNg::jb_logsumexp(rb_log_d0) - log(length(rb_log_d0))
+      d_post0 <- jaspBayesNg::jb_safe_exp(log_d_post0)
       if (isFALSE(one_sided)) {
         log_bf10 <- log_prior0 - log_d_post0
       } else {
@@ -606,7 +590,7 @@
         cor_prior <- stats::pcauchy(0, scale = rscale, lower.tail = !identical(one_sided, "right"))
         log_bf10 <- (log_prior0 - log(cor_prior)) - (log_d_post0 - log(cor_post))
       }
-      bf10 <- exp(log_bf10)
+      bf10 <- jaspBayesNg::jb_safe_exp(log_bf10)
     } else {
       d_post0 <- logspline::dlogspline(0, post_fit)
       p_post_le0 <- logspline::plogspline(0, post_fit)
@@ -659,15 +643,14 @@
            else if (identical(one_sided, "left")) delta_samples[delta_samples <= 0]
            else delta_samples
   if (length(s_use) < 5L) s_use <- delta_samples
-  alpha <- (1 - ci_level) / 2
-  qs <- stats::quantile(s_use, probs = c(alpha, 0.5, 1 - alpha), names = FALSE)
+  ps <- jaspBayesNg::jb_summarize_posterior_draws(s_use, ci_level = ci_level, interval = "equal_tailed")
   list(
     x                 = wilcox_curve$x,
     prior_density     = wilcox_curve$prior_density,
     posterior_density = wilcox_curve$posterior_density,
-    ci_lo             = qs[1L],
-    median            = qs[2L],
-    ci_hi             = qs[3L],
+    ci_lo             = ps$lower,
+    median            = ps$median,
+    ci_hi             = ps$upper,
     prior_at_zero     = wilcox_curve$prior_at_zero,
     posterior_at_zero = wilcox_curve$posterior_at_zero
   )
@@ -680,11 +663,10 @@
     if (!is.finite(t_val)) {
       return(list(rscale = numeric(0), log_bf10 = numeric(0), bf10 = numeric(0)))
     }
-    r_grid <- sort(unique(c(
-      0.0005, seq(0.005, 1.5, length.out = 55L),
-      sqrt(0.5), 1.0, sqrt(2.0)
-    )))
-    r_grid <- r_grid[r_grid > 0]
+    r_grid <- jaspBayesNg::jb_make_prior_width_grid(
+      low = 0.0005, high = 1.5, n_points = 56L,
+      include_points = c(sqrt(0.5), 1.0, sqrt(2.0))
+    )
     one_sided <- .one_sided_code(alternative)
     null_iv <- if (isFALSE(one_sided)) c(-Inf, Inf)
                else if (identical(one_sided, "right")) c(0, Inf)
@@ -701,44 +683,31 @@
       as.numeric(res)
     }, numeric(1L))
     ok <- is.finite(log_bfs)
-    list(rscale = r_grid[ok], log_bf10 = log_bfs[ok], bf10 = exp(log_bfs[ok]))
+    list(rscale = r_grid[ok], log_bf10 = log_bfs[ok], bf10 = jaspBayesNg::jb_safe_exp(log_bfs[ok]))
   }
 
 .bf_sequential_one_step <- jaspNg::jasp_step(cache = "auto") %jasp%
-  function(x, alternative, effect_size_standardized = "default", prior_width = sqrt(0.5),
-           informative_type = "cauchy", cauchy_loc = 0, cauchy_scale = sqrt(0.5),
-           t_loc = 0, t_scale = sqrt(0.5), t_df = 1, norm_mean = 0, norm_sd = sqrt(0.5)) {
-    n_tot <- length(x)
-    if (n_tot < 2L) return(list(n = integer(0), bf10 = numeric(0), log_bf10 = numeric(0)))
-    ns <- if (n_tot <= 100L) seq.int(2L, n_tot) else unique(as.integer(round(seq(2, n_tot, length.out = 100L))))
+  function(x, alternative, prior_args = .default_prior_args()) {
+    ns <- jaspBayesNg::jb_sequential_checkpoints(length(x), min_n = 2L, max_points = 100L)
+    if (length(ns) == 0L) return(list(n = integer(0), bf10 = numeric(0), log_bf10 = numeric(0)))
     log_bfs <- vapply(ns, function(k) {
-      sub <- x[seq_len(k)]
-      s <- jaspStatsNg::js_safe_std(sub)
-      if (!is.finite(s) || s == 0) return(0.0)
-      tv <- mean(sub) / (s / sqrt(k))
+      tv <- .one_sample_t_test(x[seq_len(k)], mu = 0)$stat
+      if (!is.finite(tv)) return(NA_real_)
       tryCatch(
         .compute_bayesian_student_bf(
           t_val = tv, n1 = k, n2 = 0, independent = FALSE,
-          alternative = alternative,
-          effect_size_standardized = effect_size_standardized,
-          prior_width = prior_width, informative_type = informative_type,
-          cauchy_loc = cauchy_loc, cauchy_scale = cauchy_scale,
-          t_loc = t_loc, t_scale = t_scale, t_df = t_df,
-          norm_mean = norm_mean, norm_sd = norm_sd
+          alternative = alternative, prior_args = prior_args
         )$log_bf10,
         error = function(e) NA_real_
       )
     }, numeric(1L))
     ok <- is.finite(log_bfs)
-    list(n = ns[ok], log_bf10 = log_bfs[ok], bf10 = exp(log_bfs[ok]))
+    list(n = ns[ok], log_bf10 = log_bfs[ok], bf10 = jaspBayesNg::jb_safe_exp(log_bfs[ok]))
   }
 
 .bf_sequential_ind_step <- jaspNg::jasp_step(cache = "auto") %jasp%
-  function(y, g, lvls, alternative, effect_size_standardized = "default", prior_width = sqrt(0.5),
-           informative_type = "cauchy", cauchy_loc = 0, cauchy_scale = sqrt(0.5),
-           t_loc = 0, t_scale = sqrt(0.5), t_df = 1, norm_mean = 0, norm_sd = sqrt(0.5)) {
-    n_tot <- length(y)
-    ns <- if (n_tot <= 100L) seq.int(3L, n_tot) else unique(as.integer(round(seq(3, n_tot, length.out = 100L))))
+  function(y, g, lvls, alternative, prior_args = .default_prior_args()) {
+    ns <- jaspBayesNg::jb_sequential_checkpoints(length(y), min_n = 3L, max_points = 100L)
     out_n <- integer(0); out_lbf <- numeric(0)
     for (k in ns) {
       sub_y <- y[seq_len(k)]; sub_g <- g[seq_len(k)]
@@ -749,12 +718,7 @@
       lbf <- tryCatch(
         .compute_bayesian_student_bf(
           t_val = tv, n1 = length(a), n2 = length(b), independent = TRUE,
-          alternative = alternative,
-          effect_size_standardized = effect_size_standardized,
-          prior_width = prior_width, informative_type = informative_type,
-          cauchy_loc = cauchy_loc, cauchy_scale = cauchy_scale,
-          t_loc = t_loc, t_scale = t_scale, t_df = t_df,
-          norm_mean = norm_mean, norm_sd = norm_sd
+          alternative = alternative, prior_args = prior_args
         )$log_bf10,
         error = function(e) NA_real_
       )
@@ -763,5 +727,5 @@
         out_lbf <- c(out_lbf, lbf)
       }
     }
-    list(n = out_n, log_bf10 = out_lbf, bf10 = exp(out_lbf))
+    list(n = out_n, log_bf10 = out_lbf, bf10 = jaspBayesNg::jb_safe_exp(out_lbf))
   }

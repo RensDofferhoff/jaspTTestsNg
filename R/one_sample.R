@@ -166,7 +166,7 @@ TTestOneSampleOptions <- jaspNg::jasp_options(
 ) %jasp% function(view, keep_row_ids, ci_level) {
   vo <- .extract_one_sample(view, keep_row_ids = keep_row_ids)
   jaspGraphsNg::jg_qq_plot(
-    residuals  = vo$x - mean(vo$x),
+    residuals  = vo$x - jaspStatsNg::js_safe_mean(vo$x),
     row_ids    = vo$row_ids,
     y_label    = "Standardized Residuals",
     ci_level   = ci_level,
@@ -218,15 +218,7 @@ TTestOneSample <- jaspNg::jasp_analysis(
     jaspNg::jasp_validation_error("Select at least one test (Student, Wilcoxon signed-rank, or Z test).")
   }
 
-  keep_rids <- NULL
-  if (identical(opts$na_action, "listwise") && length(opts$dependent) > 1L) {
-    lw_df <- data$select(opts$dependent)$to_data_frame(include_row_id = TRUE)
-    ok_lw <- rep(TRUE, nrow(lw_df))
-    for (ci in seq_along(opts$dependent)) {
-      ok_lw <- ok_lw & is.finite(as.numeric(lw_df[[ci + 1L]]))
-    }
-    keep_rids <- as.integer(lw_df[["__row_id"]][ok_lw])
-  }
+  keep_rids <- .listwise_row_ids(data, opts$dependent, na_action = opts$na_action)
 
   mean_ci_lvl <- opts$mean_difference_ci_level
   es_ci_lvl   <- opts$effect_size_ci_level
@@ -358,14 +350,7 @@ TTestOneSample <- jaspNg::jasp_analysis(
   if (isTRUE(opts$descriptives)) {
     report$table(
       "descriptives", "Descriptives",
-      columns = list(
-        jaspNg::jasp_col("var", "", "string"),
-        jaspNg::jasp_col("n", "N", "int", symbol = "N"),
-        jaspNg::jasp_col("mean", "Mean", "number"),
-        jaspNg::jasp_col("sd", "SD", "number"),
-        jaspNg::jasp_col("se", "SE", "number"),
-        jaspNg::jasp_col("cv", "Coefficient of variation", "number")
-      ),
+      columns = .descriptives_table_cols(),
       rows = desc_rows
     )
   }
@@ -375,33 +360,24 @@ TTestOneSample <- jaspNg::jasp_analysis(
     dep_lbl <- entry$label
     d <- entry$desc
 
-    if (isTRUE(opts$descriptives_plot)) {
-      spec <- jaspGraphsNg::jg_descriptives_interval(
-        groups = dep_lbl, estimates = d$mean, ci_lower = d$ci_lo, ci_upper = d$ci_hi,
-        group_label = "", value_label = dep_lbl,
-        interval_label = sprintf("%d%% CI", as.integer(round(desc_ci_lvl * 100))),
-        connect_groups = FALSE,
-        reference_value = opts$test_value,
-        width = 420L, height = 300L
+    if (isTRUE(opts$descriptives_plot) || isTRUE(opts$bar_plot)) {
+      .emit_desc_and_bar_plots(
+        report          = report,
+        tag             = dep,
+        plot_label      = dep_lbl,
+        opts            = opts,
+        groups          = dep_lbl,
+        means           = d$mean,
+        desc_lo         = d$ci_lo,
+        desc_hi         = d$ci_hi,
+        bar_se          = d$se,
+        bar_lo          = d$bar_ci_lo,
+        bar_hi          = d$bar_ci_hi,
+        group_label     = "",
+        value_label     = dep_lbl,
+        connect_groups  = FALSE,
+        reference_value = opts$test_value
       )
-      report$plot(sprintf("plots/desc/%s", dep), sprintf("Descriptives Plot \u2014 %s", dep_lbl), spec)
-    }
-
-    if (isTRUE(opts$bar_plot)) {
-      if (identical(opts$bar_plot_error_type, "se")) {
-        lo <- d$mean - d$se; hi <- d$mean + d$se
-      } else {
-        lo <- d$bar_ci_lo; hi <- d$bar_ci_hi
-      }
-      spec <- jaspGraphsNg::jg_bar_plot(
-        groups = dep_lbl, estimates = d$mean, ci_lower = lo, ci_upper = hi,
-        group_label = "", value_label = dep_lbl,
-        interval_label = if (identical(opts$bar_plot_error_type, "se")) "SE" else sprintf("%d%% CI", as.integer(round(bar_ci_lvl * 100))),
-        fix_zero = isTRUE(opts$bar_plot_y_axis_fixed_to_zero),
-        reference_value = opts$test_value,
-        width = 420L, height = 300L
-      )
-      report$plot(sprintf("plots/bar/%s", dep), sprintf("Bar Plot \u2014 %s", dep_lbl), spec)
     }
 
     if (isTRUE(opts$qq_plot)) {
